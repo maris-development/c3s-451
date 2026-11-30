@@ -94,8 +94,7 @@ pylint-output.txt
 *.pyc
 
 
-!notebook_templates/00_BASE_DATA/*.nc
-!"notebook_templates/In_depth_analysis_templates/Second Covariate/00_BASE_DATA/*.nc"
+!00_BASE_DATA/*.nc
 ecmwf.ipynb
 mars.ipynb
 test.ipynb

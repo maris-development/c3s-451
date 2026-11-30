@@ -1623,7 +1623,7 @@ class Process:
             }
             
             # Math on dataframes preserves the dataframe structure in R
-            cov_hist <- cov_now - 1.3
+            cov_hist <- cov_now - 1.4
             cov_fut  <- cov_now + dGMST_target
 
             # 4. Extract Results

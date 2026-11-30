@@ -21,6 +21,15 @@ from typing import Dict, Union
 import xarray as xr
 import ipywidgets as widgets
 from IPython.display import display, clear_output
+import __main__
+import html
+
+
+def _zeppelin_context():
+    """Return the Zeppelin context `z` when the code runs in Apache Zeppelin, else None."""
+    z = getattr(__main__, 'z', None)
+    return z if type(z).__name__ == 'PyZeppelinContext' else None
+
 
 class Utils:
     @staticmethod
@@ -1172,7 +1181,13 @@ class Utils:
         df_filtered = df_validation.copy()
         if project_filter.lower() != 'all':
             df_filtered = df_filtered[df_filtered['project'].str.lower() == project_filter.lower()]
-        
+
+        # Zeppelin cannot show ipywidgets, so it gets forms and an HTML table.
+        z = _zeppelin_context()
+        if z is not None:
+            Utils._decision_hub_zeppelin(z, df_validation, df_filtered, step, project_filter, save_path, active_params, second_cov)
+            return None
+
         rows = []
         decision_widgets = {}
 
@@ -1378,10 +1393,149 @@ class Utils:
         ui = widgets.VBox([
             widgets.HTML(f"<h3>Step 4: {step.capitalize()} Validation Hub</h3>"), 
             scrollable_wrapper, 
-            save_button, 
+            save_button,
             output
         ])
         return ui
+
+    @staticmethod
+    def _decision_hub_zeppelin(z, df_validation, df_filtered, step, project_filter, save_path, active_params, second_cov):
+        """
+        Show the decision hub in Apache Zeppelin with Zeppelin forms and an HTML table.
+
+        Zeppelin stores form values in the note and runs the paragraph again after each change.
+        A form value that the user changed goes into `df_validation`. Then every form is set
+        to the saved decision, so the forms always show the same values as the table.
+        Empty decisions get the defaults, as with the Save button in Jupyter.
+        Changes are saved to `save_path` at once, because there is no Save button.
+        """
+        score_col = {'seasonal': 'Seasonal cycle', 'spatial': 'Spatial maps'}.get(step)
+        scores = ['Good', 'Reasonable', 'Bad']
+        stat_params = [p for p in active_params if p in ['sigma', 'shape', 'disp']]
+
+        def to_bool(value):
+            if isinstance(value, str):
+                return {'true': True, 'false': False}.get(value.strip().lower())
+            if value is not None and pd.notna(value) and value in [True, False]:
+                return bool(value)
+            return None
+
+        def norm(col, value):
+            if col == 'Include T/F':
+                return to_bool(value)
+            text = '' if value is None or (not isinstance(value, str) and pd.isna(value)) else str(value)
+            if col == score_col:
+                return text if text in scores else None
+            return text
+
+        def stored(model, col):
+            if col not in df_validation.columns:
+                return norm(col, None)
+            return norm(col, df_validation.loc[df_validation['model'] == model, col].iloc[0])
+
+        # The stored form values of this paragraph; changes go back to the note after the run.
+        params = z.getInterpreterContext().getGui().getParams()
+
+        changed = 0
+        for _, row in df_filtered.iterrows():
+            model = row['model']
+            mask = df_validation['model'] == model
+            # Per column: (form name, form value, default for an empty decision).
+            forms = []
+            if score_col:
+                name = f"{model} {step}"
+                default = stored(model, score_col) or 'Reasonable'
+                forms.append((score_col, name, z.select(name, [(s, s) for s in scores], default), default))
+            name = f"{model} {step} include"
+            include = stored(model, 'Include T/F')
+            default = True if include is None else include
+            forms.append(('Include T/F', name, z.select(name, [('True', 'True'), ('False', 'False')], str(default)), default))
+            name = f"{model} {step} comments"
+            default = stored(model, 'Comments')
+            forms.append(('Comments', name, z.textbox(name, default), default))
+
+            for col, name, value, default in forms:
+                value = norm(col, value)
+                data = stored(model, col)
+                # A form that differs from its last shown value was changed by the user, not made stale by another hub.
+                shown = params.get(f"__shown__ {name}")
+                user_changed = shown is not None and value != norm(col, shown)
+                new = value if user_changed else default if data is None else data
+                if new is not None and new != data:
+                    df_validation.loc[mask, col] = new
+                    changed += 1
+                current = stored(model, col)
+                text = '' if current is None else str(current)
+                params.put(name, text)
+                params.put(f"__shown__ {name}", text)
+
+        if changed and save_path:
+            df_validation.to_csv(save_path, index=False)
+            status = f"✅ {changed} change(s) saved to memory and disk: {html.escape(str(save_path))}"
+        elif changed:
+            status = f"✅ {changed} change(s) saved to memory"
+        else:
+            status = "No changes."
+
+        def esc(value):
+            return html.escape('' if value is None or (not isinstance(value, str) and pd.isna(value)) else str(value))
+
+        def score(value):
+            val = str(value if value is not None and not (not isinstance(value, str) and pd.isna(value)) else 'Pending')
+            color = 'green' if val == 'Good' else 'orange' if val == 'Reasonable' else 'red'
+            return f"<b style='color:{color}'>{html.escape(val)}</b>"
+
+        def small(value):
+            return f"<small>{esc(value)}</small>"
+
+        def pr_di(row, prefix):
+            return f"<small>PR: {esc(row.get(f'{prefix}_PR', 'N/A'))}<br>dI: {esc(row.get(f'{prefix}_dI', 'N/A'))}</small>"
+
+        def include_cell(row):
+            value = to_bool(row.get('Include T/F'))
+            return '✅ True' if value is True else '❌ False' if value is False else '–'
+
+        def comments_cell(row):
+            return esc(row.get('Comments', ''))
+
+        columns = [('Model', lambda r: esc(r['model'])), ('Project', lambda r: esc(r['project']))]
+        if step == 'full':
+            columns += [
+                ('Seasonal', lambda r: score(r.get('Seasonal cycle', 'Pending'))),
+                ('Spatial', lambda r: score(r.get('Spatial maps', 'Pending'))),
+                ('Stat Fit', lambda r: score(r.get('Stat Fit', 'Pending'))),
+                ('Mag (Obs/Val)', lambda r: small(r.get('Magnitude (Obs / Validation)', 'N/A'))),
+            ]
+            if second_cov:
+                columns.append(('Nino Corr', lambda r: small(r.get('Nino_corr', 'N/A'))))
+                prefixes = [('Pi', 'Pi Attr PR/dI'), ('Neut', 'Neut Attr PR/dI'), ('Pineut', 'Pineut Attr PR/dI')]
+            else:
+                prefixes = [('Past', 'Past PR/dI'), ('Fut_2.0', 'Fut 2.0 PR/dI'), ('Fut_2.6', 'Fut 2.6 PR/dI')]
+            columns += [(label, lambda r, p=prefix: pr_di(r, p)) for prefix, label in prefixes]
+        elif step == 'statistics':
+            columns += [(p.capitalize(), lambda r, p=p: score(r.get(f'{p}_validation', 'Pending'))) for p in stat_params]
+            columns += [
+                ('Summary', lambda r: small(r.get('validation_summary', ''))),
+                ('Mag (Obs/Val)', lambda r: small(r.get('Magnitude (Obs / Validation)', 'N/A'))),
+            ]
+            if second_cov:
+                columns.append(('Nino Corr', lambda r: small(r.get('Nino_corr', 'N/A'))))
+        elif score_col:
+            columns.append((f'{step.capitalize()} Score', lambda r: score(r.get(score_col))))
+        columns += [('Include?', include_cell), ('Comments', comments_cell)]
+
+        header = ''.join(f"<th>{name}</th>" for name, _ in columns)
+        body = ''
+        for model in df_filtered['model']:
+            row = df_validation.loc[df_validation['model'] == model].iloc[0]
+            body += '<tr>' + ''.join(f"<td>{render(row)}</td>" for _, render in columns) + '</tr>'
+
+        print(
+            f"%html <h3>Step 4: {html.escape(step.capitalize())} Validation Hub</h3>"
+            f"<p>{status}</p><p><small>Your choices save automatically.</small></p>"
+            "<div style='overflow-x:auto'><table class='table table-striped table-condensed' style='width:auto'>"
+            f"<tr style='background:#f0f0f0'>{header}</tr>{body}</table></div>"
+        )
 
     @staticmethod
     def get_parameter_config(parameter):

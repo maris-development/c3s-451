@@ -21,6 +21,18 @@ from typing import Dict, Union
 import xarray as xr
 import ipywidgets as widgets
 from IPython.display import display, clear_output
+import __main__
+import html
+
+# Last form values per Zeppelin decision hub paragraph, to detect user changes.
+_zeppelin_hub_forms = {}
+
+
+def _zeppelin_context():
+    """Return the Zeppelin context `z` when the code runs in Apache Zeppelin, else None."""
+    z = getattr(__main__, 'z', None)
+    return z if type(z).__name__ == 'PyZeppelinContext' else None
+
 
 class Utils:
     @staticmethod
@@ -1172,7 +1184,13 @@ class Utils:
         df_filtered = df_validation.copy()
         if project_filter.lower() != 'all':
             df_filtered = df_filtered[df_filtered['project'].str.lower() == project_filter.lower()]
-        
+
+        # Zeppelin cannot show ipywidgets, so it gets forms and an HTML table.
+        z = _zeppelin_context()
+        if z is not None:
+            Utils._decision_hub_zeppelin(z, df_validation, df_filtered, step, project_filter, save_path, active_params, second_cov)
+            return None
+
         rows = []
         decision_widgets = {}
 
@@ -1378,10 +1396,170 @@ class Utils:
         ui = widgets.VBox([
             widgets.HTML(f"<h3>Step 4: {step.capitalize()} Validation Hub</h3>"), 
             scrollable_wrapper, 
-            save_button, 
+            save_button,
             output
         ])
         return ui
+
+    @staticmethod
+    def _decision_hub_zeppelin(z, df_validation, df_filtered, step, project_filter, save_path, active_params, second_cov):
+        """
+        Show the decision hub in Apache Zeppelin with Zeppelin forms and an HTML table.
+
+        Zeppelin stores form values in the note and runs the paragraph again after each change.
+        A form value goes into `df_validation` only when it changed since the previous run of the
+        same paragraph, so a later hub does not overwrite choices made in an earlier hub.
+        Empty decisions get the defaults, as with the Save button in Jupyter.
+        Changes are saved to `save_path` at once, because there is no Save button.
+        """
+        score_col = {'seasonal': 'Seasonal cycle', 'spatial': 'Spatial maps'}.get(step)
+        scores = ['Good', 'Reasonable', 'Bad']
+        stat_params = [p for p in active_params if p in ['sigma', 'shape', 'disp']]
+
+        def to_bool(value):
+            if isinstance(value, str):
+                return {'true': True, 'false': False}.get(value.strip().lower())
+            if value is not None and pd.notna(value) and value in [True, False]:
+                return bool(value)
+            return None
+
+        def norm(col, value):
+            if col == 'Include T/F':
+                return to_bool(value)
+            text = '' if value is None or (not isinstance(value, str) and pd.isna(value)) else str(value)
+            if col == score_col:
+                return text if text in scores else None
+            return text
+
+        def stored(model, col):
+            if col not in df_validation.columns:
+                return norm(col, None)
+            return norm(col, df_validation.loc[df_validation['model'] == model, col].iloc[0])
+
+        try:
+            hub_key = str(z.getInterpreterContext().getParagraphId())
+        except Exception:
+            hub_key = f"{step} {project_filter.lower()} {save_path}"
+        previous = _zeppelin_hub_forms.get(hub_key)
+
+        seen = {}
+        form_values = {}
+        changed = 0
+        for _, row in df_filtered.iterrows():
+            model = row['model']
+            mask = df_validation['model'] == model
+            # Per column: (form value, default for an empty decision).
+            forms = {}
+            if score_col:
+                default = stored(model, score_col) or 'Reasonable'
+                forms[score_col] = (z.select(f"{model} {step}", [(s, s) for s in scores], default), default)
+            include = stored(model, 'Include T/F')
+            default = True if include is None else include
+            forms['Include T/F'] = (z.select(f"{model} {step} include", [('True', 'True'), ('False', 'False')], str(default)), default)
+            default = stored(model, 'Comments')
+            forms['Comments'] = (z.textbox(f"{model} {step} comments", default), default)
+
+            for col, (value, default) in forms.items():
+                value = norm(col, value)
+                data = stored(model, col)
+                # Unchanged form values can be stale, so only a changed form overrides the data.
+                form_changed = previous is not None and (model, col) in previous and value != previous[(model, col)]
+                new = value if form_changed else default if data is None else data
+                if new is not None and new != data:
+                    df_validation.loc[mask, col] = new
+                    changed += 1
+                seen[(model, col)] = value
+                form_values[(model, col)] = value
+        _zeppelin_hub_forms[hub_key] = seen
+
+        if changed and save_path:
+            df_validation.to_csv(save_path, index=False)
+            status = f"✅ {changed} change(s) saved to memory and disk: {html.escape(str(save_path))}"
+        elif changed:
+            status = f"✅ {changed} change(s) saved to memory"
+        else:
+            status = "No changes."
+
+        mismatches = 0
+
+        def esc(value):
+            return html.escape('' if value is None or (not isinstance(value, str) and pd.isna(value)) else str(value))
+
+        def score(value):
+            val = str(value if value is not None and not (not isinstance(value, str) and pd.isna(value)) else 'Pending')
+            color = 'green' if val == 'Good' else 'orange' if val == 'Reasonable' else 'red'
+            return f"<b style='color:{color}'>{html.escape(val)}</b>"
+
+        def small(value):
+            return f"<small>{esc(value)}</small>"
+
+        def pr_di(row, prefix):
+            return f"<small>PR: {esc(row.get(f'{prefix}_PR', 'N/A'))}<br>dI: {esc(row.get(f'{prefix}_dI', 'N/A'))}</small>"
+
+        def decision(model, col, text):
+            nonlocal mismatches
+            form = form_values.get((model, col))
+            if form is None or form == stored(model, col):
+                return text
+            mismatches += 1
+            return f"{text} <span title='The form shows: {esc(form)}' style='color:orange'>⚠ form: {esc(form)}</span>"
+
+        def include_cell(row):
+            value = to_bool(row.get('Include T/F'))
+            text = '✅ True' if value is True else '❌ False' if value is False else '–'
+            return decision(row['model'], 'Include T/F', text)
+
+        def comments_cell(row):
+            return decision(row['model'], 'Comments', esc(row.get('Comments', '')))
+
+        columns = [('Model', lambda r: esc(r['model'])), ('Project', lambda r: esc(r['project']))]
+        if step == 'full':
+            columns += [
+                ('Seasonal', lambda r: score(r.get('Seasonal cycle', 'Pending'))),
+                ('Spatial', lambda r: score(r.get('Spatial maps', 'Pending'))),
+                ('Stat Fit', lambda r: score(r.get('Stat Fit', 'Pending'))),
+                ('Mag (Obs/Val)', lambda r: small(r.get('Magnitude (Obs / Validation)', 'N/A'))),
+            ]
+            if second_cov:
+                columns.append(('Nino Corr', lambda r: small(r.get('Nino_corr', 'N/A'))))
+                prefixes = [('Pi', 'Pi Attr PR/dI'), ('Neut', 'Neut Attr PR/dI'), ('Pineut', 'Pineut Attr PR/dI')]
+            else:
+                prefixes = [('Past', 'Past PR/dI'), ('Fut_2.0', 'Fut 2.0 PR/dI'), ('Fut_2.6', 'Fut 2.6 PR/dI')]
+            columns += [(label, lambda r, p=prefix: pr_di(r, p)) for prefix, label in prefixes]
+        elif step == 'statistics':
+            columns += [(p.capitalize(), lambda r, p=p: score(r.get(f'{p}_validation', 'Pending'))) for p in stat_params]
+            columns += [
+                ('Summary', lambda r: small(r.get('validation_summary', ''))),
+                ('Mag (Obs/Val)', lambda r: small(r.get('Magnitude (Obs / Validation)', 'N/A'))),
+            ]
+            if second_cov:
+                columns.append(('Nino Corr', lambda r: small(r.get('Nino_corr', 'N/A'))))
+        elif score_col:
+            columns.append((f'{step.capitalize()} Score', lambda r: decision(r['model'], score_col, score(r.get(score_col)))))
+        columns += [('Include?', include_cell), ('Comments', comments_cell)]
+
+        header = ''.join(f"<th>{name}</th>" for name, _ in columns)
+        body = ''
+        for model in df_filtered['model']:
+            row = df_validation.loc[df_validation['model'] == model].iloc[0]
+            body += '<tr>' + ''.join(f"<td>{render(row)}</td>" for _, render in columns) + '</tr>'
+
+        notes = (
+            "<p><small>Changes in the forms save automatically. "
+            "The forms keep their values in the note. They do not follow later changes to the data.</small></p>"
+        )
+        if mismatches:
+            notes += (
+                f"<p style='color:orange'>⚠ {mismatches} form value(s) are different from the current decisions. "
+                "The table shows the current decisions. To apply a form value, select a different value and then select it again.</p>"
+            )
+
+        print(
+            f"%html <h3>Step 4: {html.escape(step.capitalize())} Validation Hub</h3>"
+            f"<p>{status}</p>{notes}"
+            "<div style='overflow-x:auto'><table class='table table-striped table-condensed' style='width:auto'>"
+            f"<tr style='background:#f0f0f0'>{header}</tr>{body}</table></div>"
+        )
 
     @staticmethod
     def get_parameter_config(parameter):

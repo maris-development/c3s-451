@@ -42,7 +42,7 @@ dependencies = [
   "contextily",
   "regionmask",
   "cmocean",
-  "beacon-api >= 1.1.3",
+  "beacon-api >= 1.3.4",
   "cartopy",
   "networkx",
   "scitools-iris; sys_platform == 'linux' or sys_platform == 'darwin'",

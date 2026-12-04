@@ -73,8 +73,23 @@ def check_rwwa(ro):
     if ro is None:
         record("rwwa", False, "skipped, R is not available")
         return
+    # The braces matter. At top level R parses "else" on a new line as an error.
+    read_commit = r"""{
+        field <- function(name) {
+          value <- tryCatch(packageDescription("rwwa", fields = name),
+                            error = function(e) NA)
+          if (length(value) != 1 || is.na(value)) NA else value
+        }
+        sha <- field("RemoteSha")
+        if (!is.na(sha)) sha
+        else {
+          url <- field("RemoteUrl")
+          if (!is.na(url)) sub("[.]tar[.]gz$", "", basename(url))
+          else "unknown"
+        }
+    }"""
     try:
-        installed = ro.r('packageDescription("rwwa", fields="RemoteSha")')[0]
+        installed = ro.r(read_commit)[0]
         ok = installed == RWWA_COMMIT
         detail = installed if ok else f"{installed}, expected {RWWA_COMMIT}"
         record("rwwa commit", ok, detail)

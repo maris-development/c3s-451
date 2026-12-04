@@ -84,8 +84,8 @@ The command does five things:
 
 1. It creates the environment in `.pixi/`.
 2. It copies `00_BASE_DATA` to your home folder, where the notebooks read it.
-3. It installs the R packages, `rwwa` at the pinned commit `6e21321`
-   included. The library owns those pins, in `Utils.install_r_packages`.
+3. It installs `rwwa` at the pinned commit `6e21321`, from the source
+   archive on GitHub.
 4. It registers the Jupyter kernel **C3S 451 (Python and R)**.
 5. It prints a `PASS` or `FAIL` line per item.
 
@@ -161,6 +161,7 @@ Keep the key to yourself. Clear the field before you share a notebook.
 |---|---|
 | `The term 'pixi' is not recognized` | The window started before the install, so it has the old PATH. Close the window and open a new one. |
 | `Fatal error: unable to initialize the JIT` | R started with the wrong home folder. You run a plain interpreter, not the C3S kernel. Select **C3S 451 (Python and R)** in Step 4. |
+| `cannot open URL 'https://api.github.com/...'` | A notebook tried to install `rwwa` itself. Run `pixi run setup-r` in a terminal, then restart the kernel. |
 | `failed to lock directory ... 00LOCK-rwwa` | An earlier R install stopped halfway. Run `pixi run setup-r`. It clears the lock. |
 | `PackageNotInstalledError: The R package "rwwa" is not installed` | The R step did not finish. Run `pixi run setup-r` and read the output. |
 | `ModuleNotFoundError: No module named 'iris'` | The notebook uses the wrong kernel. Select the kernel under `.pixi/envs/default`. |

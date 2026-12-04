@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "c3s-event-attribution-tools"
-version = "1.0.0"  
+version = "1.0.3"  
 description = "C3S 451 Event attribution tools library for Python"
 readme = "README.md"
 requires-python = ">=3.7"
@@ -42,7 +42,7 @@ dependencies = [
   "contextily",
   "regionmask",
   "cmocean",
-  "beacon-api >= 1.1.3",
+  "beacon-api >= 1.3.4",
   "cartopy",
   "networkx",
   "scitools-iris; sys_platform == 'linux' or sys_platform == 'darwin'",

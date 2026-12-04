@@ -84,7 +84,8 @@ The command does five things:
 
 1. It creates the environment in `.pixi/`.
 2. It copies `00_BASE_DATA` to your home folder, where the notebooks read it.
-3. It installs `rwwa` at the pinned commit `6e21321`.
+3. It installs the R packages, `rwwa` at the pinned commit `6e21321`
+   included. The library owns those pins, in `Utils.install_r_packages`.
 4. It registers the Jupyter kernel **C3S 451 (Python and R)**.
 5. It prints a `PASS` or `FAIL` line per item.
 

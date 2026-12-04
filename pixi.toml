@@ -88,8 +88,9 @@ description = "Copy 00_BASE_DATA to the home directory, where the notebooks expe
 cmd = "python scripts/setup_base_data.py"
 
 [tasks.setup-r]
-description = "Install the pinned rwwa version into the project R library"
-cmd = "Rscript scripts/setup_rwwa.R"
+description = "Install the R packages the analysis needs, including rwwa"
+# The library owns the pinned versions. See Utils.install_r_packages.
+cmd = 'python -u -c "from c3s_event_attribution_tools import Utils; Utils.install_r_packages()"'
 
 [tasks.setup-kernel]
 description = "Register a Jupyter kernel that carries R_HOME"

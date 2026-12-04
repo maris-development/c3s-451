@@ -37,12 +37,16 @@ def check_python():
 def check_library():
     try:
         import importlib.metadata as metadata
-        import c3s_event_attribution_tools  # noqa: F401
+        import c3s_event_attribution_tools as library
         try:
             version = metadata.version("c3s-event-attribution-tools")
         except metadata.PackageNotFoundError:
             version = "unknown"
-        record("c3s_event_attribution_tools", True, f"version {version}")
+        # A copy of the source next to the notebooks hides the installed one.
+        folder = Path(library.__file__).resolve().parent
+        inside_env = str(folder).startswith(str(Path(sys.prefix).resolve()))
+        origin = "installed" if inside_env else f"local source, {folder}"
+        record("c3s_event_attribution_tools", True, f"version {version} ({origin})")
     except Exception as error:
         record("c3s_event_attribution_tools", False, str(error))
 

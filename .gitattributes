@@ -1,0 +1,3 @@
+# Keep shell scripts usable on macOS and Linux.
+*.sh text eol=lf
+*.bat text eol=crlf

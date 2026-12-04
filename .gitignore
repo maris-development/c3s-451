@@ -98,3 +98,11 @@ pylint-output.txt
 ecmwf.ipynb
 mars.ipynb
 test.ipynb
+
+# pixi local environment
+.pixi/
+
+# notebook output
+/data/
+01_TEMPLATES/data/
+01_TEMPLATES/**/data/

@@ -1,0 +1,110 @@
+# Local environment for the C3S 451 notebook templates.
+# Run the analyses on your own machine, without JupyterHub.
+# See LOCAL_SETUP.md for the instructions.
+#
+# osx-arm64 is absent on purpose. Conda-forge has no r-copula build for it.
+# Apple Silicon runs the osx-64 environment under Rosetta 2.
+
+[workspace]
+name = "c3s-451-local"
+version = "1.0.0"
+description = "Local environment for the C3S 451 event attribution notebook templates"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-64"]
+
+[dependencies]
+# Python runtime and notebook front end
+python = "3.12.*"
+jupyterlab = ">=4.0"
+ipykernel = "*"
+ipywidgets = ">=8.1.7"
+
+# Scientific stack
+pandas = ">=2.0.0"
+numpy = "*"
+scipy = ">=1.16.0"
+pyarrow = ">=19.0.1"
+xarray = ">=2025.1.0"
+netcdf4 = ">=1.7.2"
+matplotlib-base = ">=3.0.0"
+openpyxl = "*"
+
+# Geospatial stack
+geopandas = "*"
+cartopy = "*"
+shapely = "*"
+contextily = "*"
+regionmask = "*"
+cmocean = "*"
+plotly = "*"
+networkx = "*"
+
+# Iris. Not installable from PyPI on Windows, so it comes from conda-forge.
+scitools-iris = "*"
+cf-units = "*"
+
+# Network
+requests = ">=2.32.4"
+aiohttp = ">=3.13.0"
+
+# R bridge. The conda-forge build ships a Windows binary, PyPI does not.
+# The library pins rpy2 < 3.6. On Windows that pin also forces R 4.1,
+# because conda-forge builds rpy2 3.5.11 against R 4.1 there and 3.6 against
+# R 4.4. Linux and macOS get R 4.3. Lift the pin to align all three.
+rpy2 = "3.5.11.*"
+
+# R and the packages that rwwa depends on.
+# Versions stay open, so each platform takes the build that fits its R.
+# All are binaries, so no compiler, no Rtools and no GSL headers are needed.
+r-base = "*"
+r-remotes = "*"
+r-gsl = "*"
+r-copula = "*"
+r-extremes = "*"
+r-plyr = "*"
+r-mass = "*"
+
+# Point R at the copy inside this environment.
+# On Windows, rpy2 reads the InstallPath key from the registry. A CRAN R on
+# the machine then wins over this one. R starts with its own engine but the
+# other installation's library, and it dies with "unable to initialize the
+# JIT". These scripts set R_HOME first, which stops that.
+# They also keep the personal R library of the user out of the environment.
+[target.win-64.activation]
+scripts = ["scripts/activate.bat"]
+
+[target.linux-64.activation]
+scripts = ["scripts/activate.sh"]
+
+[target.osx-64.activation]
+scripts = ["scripts/activate.sh"]
+
+[pypi-dependencies]
+# The project library itself, plus the clients that exist only on PyPI.
+c3s-event-attribution-tools = "*"
+
+[tasks.setup-data]
+description = "Copy 00_BASE_DATA to the home directory, where the notebooks expect it"
+cmd = "python scripts/setup_base_data.py"
+
+[tasks.setup-r]
+description = "Install the pinned rwwa version into the project R library"
+cmd = "Rscript scripts/setup_rwwa.R"
+
+[tasks.setup-kernel]
+description = "Register a Jupyter kernel that carries R_HOME"
+cmd = "python scripts/setup_kernel.py"
+
+[tasks.setup]
+description = "Prepare everything the notebooks need"
+depends-on = ["setup-data", "setup-r", "setup-kernel"]
+
+[tasks.check]
+description = "Report whether the local setup is complete"
+cmd = "python scripts/check_setup.py"
+depends-on = ["setup"]
+
+[tasks.lab]
+description = "Start JupyterLab in the templates folder"
+cmd = "jupyter lab --notebook-dir=01_TEMPLATES"
+depends-on = ["setup"]

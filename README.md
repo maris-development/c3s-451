@@ -34,7 +34,7 @@ pip install git+https://github.com/maris-development/c3s-451
 
 ## Usage
 
-Start with the [notebook templates](https://github.com/maris-development/c3s-451/tree/main/notebook_templates), which cover a full attribution workflow:
+Start with the [notebook templates](https://github.com/maris-development/c3s-451/tree/main/01_TEMPLATES), which cover a full attribution workflow:
 
 1. **Event definition** - define the extreme event of interest
 2. **Trend analysis** - assess observed trends in the relevant climate variable
@@ -43,6 +43,8 @@ Start with the [notebook templates](https://github.com/maris-development/c3s-451
 5. **Synthesis** - summarise results and produce communication outputs
 
 An interactive [Virtual Research Environment](https://event-attribution.copernicus-climate.eu/jupyterlab) with pre-configured notebooks is available on the project platform.
+
+To run the templates on your own computer instead, follow [LOCAL_SETUP.md](LOCAL_SETUP.md).
 
 ## Resources
 

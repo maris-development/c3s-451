@@ -1,0 +1,63 @@
+# Test the local pixi setup on every platform the team uses.
+# See LOCAL_SETUP.md.
+
+name: Local setup
+
+on:
+  push:
+    paths:
+      - pixi.toml
+      - pixi.lock
+      - scripts/**
+      - .github/workflows/local-setup.yml
+  pull_request:
+    paths:
+      - pixi.toml
+      - pixi.lock
+      - scripts/**
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-64
+            os: ubuntu-latest
+          - name: win-64
+            os: windows-latest
+          - name: osx-64
+            os: macos-15-intel
+          - name: osx-arm64 under Rosetta
+            os: macos-latest
+            platform: osx-64
+            rosetta: true
+
+    steps:
+      - name: Get the project
+        uses: actions/checkout@v5
+
+      - name: Install Rosetta 2
+        if: matrix.rosetta
+        run: softwareupdate --install-rosetta --agree-to-license
+
+      - name: Install pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          run-install: false
+
+      - name: Run the setup check
+        shell: bash
+        env:
+          # A runner has no Climate Data Store account.
+          C3S_CHECK_NO_CDS: "1"
+        run: |
+          if [ -n "${{ matrix.platform }}" ]; then
+            pixi run --platform ${{ matrix.platform }} check
+          else
+            pixi run check
+          fi

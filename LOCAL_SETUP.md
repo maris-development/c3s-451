@@ -131,17 +131,17 @@ The notebooks download data from the Climate Data Store. You need your own
 key. Create an account at <https://cds.climate.copernicus.eu/>, open your
 profile page, and copy the key.
 
-Create a file named `.cdsapirc` in your home folder with two lines:
+The key goes in the notebook, not in a file. Open the settings cell near the
+top and fill the field:
 
+```python
+your_api_key = 'your key here'
 ```
-url: https://cds.climate.copernicus.eu/api
-key: <your key>
-```
 
-On Windows the home folder is `C:\Users\<your name>`.
+Do that in every notebook you run. The templates pass the value straight to
+the data client, so no `.cdsapirc` file is read.
 
-Some notebooks also have a `your_api_key` field in the settings cell. Fill it
-with the same key.
+Keep the key to yourself. Clear the field before you share a notebook.
 
 ## What the environment contains
 

@@ -52,9 +52,6 @@ jobs:
 
       - name: Run the setup check
         shell: bash
-        env:
-          # A runner has no Climate Data Store account.
-          C3S_CHECK_NO_CDS: "1"
         run: |
           if [ -n "${{ matrix.platform }}" ]; then
             pixi run --platform ${{ matrix.platform }} check

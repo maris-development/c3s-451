@@ -110,16 +110,6 @@ def check_base_data():
         record("base data", True, str(folder))
 
 
-def check_cds_key():
-    key_file = Path.home() / ".cdsapirc"
-    if os.environ.get("C3S_CHECK_NO_CDS") == "1":
-        record("CDS key", None, "not checked, C3S_CHECK_NO_CDS is set")
-    elif key_file.is_file():
-        record("CDS key", True, str(key_file))
-    else:
-        record("CDS key", False, f"{key_file} not found. See LOCAL_SETUP.md step 5.")
-
-
 def check_output_folder():
     folder = Path.cwd() / "data"
     created = not folder.exists()
@@ -146,7 +136,6 @@ def main():
     ro = check_r()
     check_rwwa(ro)
     check_base_data()
-    check_cds_key()
     check_output_folder()
     print("-" * 70)
     failed = [name for name, ok, _ in results if ok is False]

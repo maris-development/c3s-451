@@ -31,6 +31,40 @@ def _zeppelin_context():
     return z if type(z).__name__ == 'PyZeppelinContext' else None
 
 
+# local() keeps the helper variables out of the R global environment
+_R_INSTALL_SCRIPT = '''
+local({
+# Return TRUE if pkg is missing or not at the given version
+needs_version <- function(pkg, version) {
+  installed <- tryCatch(packageVersion(pkg), error = function(e) NULL)
+  is.null(installed) || installed != package_version(version)
+}
+
+if (!requireNamespace("remotes", quietly = TRUE)) {
+  install.packages("remotes", repos = "https://cloud.r-project.org", quiet = TRUE)
+}
+
+# Pin gsl to 2.1-8 for rwwa compatibility
+if (needs_version("gsl", "2.1-8")) {
+  remotes::install_version("gsl", version = "2.1-8", repos = "https://cloud.r-project.org")
+}
+
+# Install the Maris fork of rwwa at a fixed commit
+rwwa_sha <- "6e2132199bd78b7ca7ef7e58e4bed638d2a46eb5"
+installed_sha <- tryCatch(
+  suppressWarnings(packageDescription("rwwa")$RemoteSha),
+  error = function(e) NULL
+)
+if (!identical(installed_sha, rwwa_sha)) {
+  remotes::install_github(
+    paste0("maris-development/rwwa@", rwwa_sha),
+    upgrade = "never"
+  )
+}
+})
+'''
+
+
 class Utils:
     @staticmethod
     def print(*args, **kwargs):
@@ -51,6 +85,17 @@ class Utils:
         # 4. Call the real Utils.print
         # We put the prefix first, then the original arguments
         print(prefix, *args, **kwargs)
+
+
+    @staticmethod
+    def install_r_packages():
+        '''
+        Install the R packages that the WWA analysis needs: remotes, gsl 2.1-8 and the Maris fork of rwwa.
+        Each package is installed only when it is missing or not at the pinned version.
+        '''
+        from rpy2.robjects import r
+
+        r(_R_INSTALL_SCRIPT)
 
 
     @staticmethod

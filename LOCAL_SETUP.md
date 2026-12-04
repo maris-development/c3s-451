@@ -120,6 +120,12 @@ starts R correctly. A plain interpreter does not.
 VS Code can ask to install a pixi extension. You do not need it. The C3S
 kernel starts pixi itself.
 
+The cells can run while the imports have a yellow line and the text
+`Import "xarray" could not be resolved`. The kernel runs the code. The code
+checker reads it with the interpreter of the workspace, which is another
+Python. `pixi run setup` writes the correct interpreter in
+`.vscode/settings.json`. Reload the window to apply it.
+
 ### In JupyterLab
 
 ```powershell
@@ -169,6 +175,7 @@ Keep the key to yourself. Clear the field before you share a notebook.
 | `PackageNotInstalledError: The R package "rwwa" is not installed` | The R step did not finish. Run `pixi run setup-r` and read the output. |
 | `ModuleNotFoundError: No module named 'iris'` | The notebook uses the wrong kernel. Select **C3S 451 (Python and R)**. |
 | **C3S 451 (Python and R)** is not in the kernel list | Run `pixi run setup-kernel`. Then reload the VS Code window. |
+| `Import "xarray" could not be resolved`, but the cell runs | Only the code checker complains. Reload the window. If the line stays, press F1, select **Python: Select Interpreter**, and pick the one in `.pixi/envs/default`. |
 | `FileNotFoundError: ~/00_BASE_DATA/...` | The base data is not in your home folder. Run `pixi run setup-data`. |
 | Output files appear in the wrong folder | The notebooks write to `./data`, next to the notebook. In VS Code, keep the setting `jupyter.notebookFileRoot` at `${fileDirname}`. |
 | `SSL` or `proxy` error during the first run | Your network blocks the package servers. Set `HTTPS_PROXY`, or ask IT to allow the four hosts in the table at the top. |

@@ -92,7 +92,7 @@ description = "Install rwwa into the environment, without the GitHub API"
 cmd = "Rscript scripts/install_rwwa.R"
 
 [tasks.setup-kernel]
-description = "Register a Jupyter kernel that carries R_HOME"
+description = "Register the Jupyter kernel and set the VS Code interpreter"
 cmd = "python scripts/setup_kernel.py"
 
 [tasks.setup]

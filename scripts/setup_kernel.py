@@ -1,4 +1,4 @@
-"""Register a Jupyter kernel that starts R correctly.
+"""Set up VS Code: a Jupyter kernel that starts R, and the interpreter.
 
 VS Code can start the interpreter without the pixi activation scripts.
 R_HOME is then empty, rpy2 finds the CRAN R in the Windows registry, and R
@@ -42,6 +42,36 @@ def launch_command() -> list:
     return [str(python)]
 
 
+def write_vscode_settings() -> None:
+    """Point VS Code at this environment, so the code checker finds imports.
+
+    The kernel runs the code. The checker reads it with the interpreter of the
+    workspace. Without this setting the checker uses another Python and marks
+    every import as unresolved. The folder is in .gitignore.
+    """
+    python = PREFIX / ("python.exe" if sys.platform == "win32" else "bin/python")
+    wanted = {
+        "python.defaultInterpreterPath": str(python),
+        "jupyter.notebookFileRoot": "${fileDirname}",
+    }
+
+    target = PROJECT / ".vscode" / "settings.json"
+    settings = {}
+    if target.is_file():
+        try:
+            settings = json.loads(target.read_text(encoding="utf-8"))
+        except ValueError:
+            print(f"NOTE: {target} is not plain JSON. Add by hand:")
+            for key, value in wanted.items():
+                print(f'  "{key}": "{value}"')
+            return
+
+    settings.update(wanted)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(settings, indent=4) + "\n", encoding="utf-8")
+    print(f"VS Code interpreter set in {target}")
+
+
 def main() -> int:
     r_home = PREFIX / "lib" / "R"
     if not r_home.is_dir():
@@ -76,6 +106,8 @@ def main() -> int:
     print(f"Kernel '{DISPLAY_NAME}' registered.")
     print(f"Definition: {target}")
     print("In VS Code: Select Kernel, then Jupyter Kernel, then this name.")
+
+    write_vscode_settings()
     return 0
 
 

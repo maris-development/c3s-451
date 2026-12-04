@@ -117,6 +117,9 @@ macOS installs Rosetta 2 on first use. If it does not, run
 Pick that kernel, not an entry under **Python Environments**. The C3S kernel
 starts R correctly. A plain interpreter does not.
 
+VS Code can ask to install a pixi extension. You do not need it. The C3S
+kernel starts pixi itself.
+
 ### In JupyterLab
 
 ```powershell
@@ -164,7 +167,8 @@ Keep the key to yourself. Clear the field before you share a notebook.
 | `cannot open URL 'https://api.github.com/...'` | A notebook tried to install `rwwa` itself. Run `pixi run setup-r` in a terminal, then restart the kernel. |
 | `failed to lock directory ... 00LOCK-rwwa` | An earlier R install stopped halfway. Run `pixi run setup-r`. It clears the lock. |
 | `PackageNotInstalledError: The R package "rwwa" is not installed` | The R step did not finish. Run `pixi run setup-r` and read the output. |
-| `ModuleNotFoundError: No module named 'iris'` | The notebook uses the wrong kernel. Select the kernel under `.pixi/envs/default`. |
+| `ModuleNotFoundError: No module named 'iris'` | The notebook uses the wrong kernel. Select **C3S 451 (Python and R)**. |
+| **C3S 451 (Python and R)** is not in the kernel list | Run `pixi run setup-kernel`. Then reload the VS Code window. |
 | `FileNotFoundError: ~/00_BASE_DATA/...` | The base data is not in your home folder. Run `pixi run setup-data`. |
 | Output files appear in the wrong folder | The notebooks write to `./data`, next to the notebook. In VS Code, keep the setting `jupyter.notebookFileRoot` at `${fileDirname}`. |
 | `SSL` or `proxy` error during the first run | Your network blocks the package servers. Set `HTTPS_PROXY`, or ask IT to allow the four hosts in the table at the top. |

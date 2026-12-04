@@ -4,14 +4,22 @@ VS Code can start the interpreter without the pixi activation scripts.
 R_HOME is then empty, rpy2 finds the CRAN R in the Windows registry, and R
 dies with "unable to initialize the JIT".
 
-This kernel carries R_HOME in its own definition, so it works in VS Code,
-in JupyterLab and in any other front end.
+This kernel starts through pixi and carries R_HOME in its own definition, so
+it works in VS Code, in JupyterLab and in any other front end.
+
+The kernel goes in the Jupyter folder of the user, not in the environment.
+VS Code shows the kernels of an environment only after it finds that
+environment, which needs the pixi extension. It always reads the folder of
+the user. Each copy of the project writes the same kernel name, so the last
+setup wins.
 """
 
 import json
 import shutil
 import sys
 from pathlib import Path
+
+from jupyter_core.paths import jupyter_data_dir
 
 PREFIX = Path(sys.prefix)
 PROJECT = Path(__file__).resolve().parent.parent
@@ -55,13 +63,19 @@ def main() -> int:
         },
     }
 
-    folder = PREFIX / "share" / "jupyter" / "kernels" / KERNEL_NAME
+    folder = Path(jupyter_data_dir()) / "kernels" / KERNEL_NAME
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "kernel.json"
     target.write_text(json.dumps(kernel, indent=1) + "\n", encoding="utf-8")
 
+    # A copy in the environment gives a second entry with the same name
+    stale = PREFIX / "share" / "jupyter" / "kernels" / KERNEL_NAME
+    if stale.is_dir():
+        shutil.rmtree(stale, ignore_errors=True)
+
     print(f"Kernel '{DISPLAY_NAME}' registered.")
     print(f"Definition: {target}")
+    print("In VS Code: Select Kernel, then Jupyter Kernel, then this name.")
     return 0
 
 

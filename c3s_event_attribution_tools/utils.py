@@ -56,9 +56,15 @@ installed_sha <- tryCatch(
   error = function(e) NULL
 )
 if (!identical(installed_sha, rwwa_sha)) {
+  # Clear a lock left behind by an install that stopped halfway
+  unlink(file.path(.libPaths()[1], "00LOCK-rwwa"), recursive = TRUE, force = TRUE)
+  # dependencies = FALSE: the environment already carries them. Otherwise
+  # remotes asks to build a CRAN package from source and waits for an answer,
+  # which never arrives in a notebook or on a build server
   remotes::install_github(
     paste0("maris-development/rwwa@", rwwa_sha),
-    upgrade = "never"
+    upgrade = "never",
+    dependencies = FALSE
   )
 }
 })

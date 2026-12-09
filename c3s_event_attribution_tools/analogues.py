@@ -1839,7 +1839,12 @@ class Analogues:
             Analogues.background(ax)
             # Plotting Change            
             ax= plt.subplot(len(var_list),4,(i*4)+4,projection=ccrs.PlateCarree())
-            Dmax = np.round(np.nanmax(np.abs([np.nanmin((PRST_comp-PAST_comp).data), np.nanmax((PRST_comp-PAST_comp).data)])))
+            Dmax = np.nanmax(np.abs((PRST_comp-PAST_comp).data))
+            # Keep levels increasing when the difference is small, zero or all NaN
+            if not np.isfinite(Dmax) or Dmax == 0:
+                Dmax = 1e-3
+            elif Dmax >= 1:
+                Dmax = np.round(Dmax)
             diff_lev = np.linspace(-Dmax, Dmax, 41)
             c1 = ax.contourf(lons, lats, (PRST_comp-PAST_comp).data, levels=diff_lev, cmap=CMAP[1], transform=ccrs.PlateCarree(), extend='both')
 
@@ -2082,7 +2087,7 @@ class Analogues:
         elif haz_var == 't2m':
             c = axs[0,0].contourf(lons, lats, haz.data-273.15,
                                   levels=np.linspace(np.min(haz.data-273.15),np.max(haz.data-273.15), 9),
-                                  cmap = plt.cm.get_cmap('RdBu_r'),
+                                  cmap = plt.get_cmap('RdBu_r'),
                                   transform=ccrs.PlateCarree(),
                                   extend='max')
             Analogues.plot_region(axs[0,0], poly_region)
@@ -2109,7 +2114,7 @@ class Analogues:
             elif haz_var == 't2m':
                 c = ax.contourf(lons, lats, haz_past[i].data-273.15,
                                 levels=np.linspace(np.min(haz_past[i].data-273.15), np.max(haz_past[i].data-273.15), 9),
-                                cmap = plt.cm.get_cmap('RdBu_r'),
+                                cmap = plt.get_cmap('RdBu_r'),
                                 transform=ccrs.PlateCarree(),
                                 extend='max')
                 Analogues.plot_region(ax, poly_region)

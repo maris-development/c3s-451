@@ -13,6 +13,7 @@ import base64
 from io import BytesIO
 from .plot import *
 import os
+import zipfile
 import warnings
 import calendar
 from shapely.ops import transform
@@ -130,6 +131,41 @@ class Utils:
             current_start = datetime(year=current_start.year + 1, month=1, day=1)
         ranges.append((current_start, end))
         return ranges
+
+    @staticmethod
+    def is_valid_data_file(path: str) -> bool:
+        '''
+        Check that a data file is complete and matches its extension.
+
+        A .nc file must open with xarray. A .zip file must pass the CRC check of each member.
+        A .grib file must start with the GRIB marker. Other extensions only need a size above zero.
+
+        Parameters:
+            path (str):
+                Path to the file to check.
+
+        Returns:
+            bool:
+                True if the file is usable. False if it is missing, empty or damaged.
+        '''
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return False
+
+        extension = os.path.splitext(path)[1].lower()
+        try:
+            if extension in ('.nc', '.nc4', '.netcdf'):
+                # The open reads the header, so it fails on a truncated file or on other content such as a zip.
+                with xr.open_dataset(path):
+                    return True
+            if extension == '.zip':
+                with zipfile.ZipFile(path) as zip_file:
+                    return zip_file.testzip() is None
+            if extension in ('.grib', '.grib2', '.grb', '.grb2'):
+                with open(path, 'rb') as grib_file:
+                    return grib_file.read(4) == b'GRIB'
+        except Exception:
+            return False
+        return True
 
 
     @staticmethod

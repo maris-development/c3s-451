@@ -760,13 +760,20 @@ class CDSClient():
         temp_dir = self._get_temp_dir()
         temp_file_path = os.path.join(temp_dir, f"cds_request_{request_hash}.nc")
         
-        # Check if file already exists to avoid re-downloading
+        # Check if a usable file already exists to avoid re-downloading
+        if not no_cache and os.path.exists(temp_file_path) and not Utils.is_valid_data_file(temp_file_path):
+            Utils.print(f"Cached file '{temp_file_path}' is empty or damaged, downloading it again.")
+            no_cache = True
+
         if not os.path.exists(temp_file_path) or no_cache:
             Utils.print(f"Downloading data from CDS for '{dataset}', this may take a while...")
+            part_file_path = temp_file_path + ".part"
             self.cds_client.retrieve(
                     dataset,
                     request
-                ).download(target=temp_file_path)
+                ).download(target=part_file_path)
+            # Only a complete download gets the cache name; a failed one stays a .part file.
+            os.replace(part_file_path, temp_file_path)
         else:
             Utils.print(f"Using locally cached data from CDS for '{dataset}'.")
         

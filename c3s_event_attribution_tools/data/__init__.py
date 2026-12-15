@@ -61,7 +61,7 @@ class DataClient():
         
         if beacon_cache_url:
             try:
-                self.beacon_cache = BeaconClient(beacon_cache_url=beacon_cache_url, beacon_token=beacon_token)
+                self.beacon_cache = BeaconClient(beacon_cache_url=beacon_cache_url, beacon_token=beacon_token, cache_directory=self.cache_directory)
             except Exception as e:
                 Utils.print(f"Failed to initialize Beacon Cache client: {e}. No data will be fetched from Beacon Cache for the current session.")
                 self.beacon_cache = None

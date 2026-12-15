@@ -6,9 +6,8 @@ from .cordex_client import *
 from .conversions import *
 from .variable import *
 
-from ..constants import XR_CONCAT_DATA_VARS
+from ..constants import XR_CONCAT_DATA_VARS, DEFAULT_CACHE_DIRECTORY
 
-import tempfile
 import regionmask
 import os
 import sys
@@ -44,7 +43,7 @@ class DataClient():
             beacon_token (str | None): Optional token for accessing the Beacon Cache.
             mars_key (str | None): Optional API key for accessing MARS data. (Required if mars_email is provided)
             mars_email (str | None): Optional email for accessing MARS data. (Required if mars_key is provided)
-            cache_directory (str | None): Optional directory path for caching data locally. If not provided, a default cache directory will be used.
+            cache_directory (str | None): Optional directory path for caching data locally. If not provided, ./cache relative to the working directory is used.
         """
         self.cds_client = CDSClient(cds_key, cache_directory)
         self.beacon_cache = None
@@ -54,7 +53,7 @@ class DataClient():
         if cache_directory:
             self.cache_directory = cache_directory
         else:    
-            self.cache_directory = tempfile.gettempdir()
+            self.cache_directory = DEFAULT_CACHE_DIRECTORY
         
         if not os.path.exists(self.cache_directory):
             os.makedirs(self.cache_directory)

@@ -3,10 +3,10 @@ from cdsapi import Client
 from datetime import datetime, timedelta
 from .variable import Variable
 from ..utils import Utils
+from ..constants import DEFAULT_CACHE_DIRECTORY
 import geopandas as gpd
 import pandas as pd
 import xarray as xr
-import tempfile
 import zipfile
 import cftime
 from hashlib import sha256
@@ -35,8 +35,8 @@ class CDSClient():
         if cache_directory:
             self.cache_directory = cache_directory
         else:
-            self.cache_directory = tempfile.gettempdir()
-            
+            self.cache_directory = DEFAULT_CACHE_DIRECTORY
+
     def _get_temp_dir(self) -> str:
         
         if not os.path.exists(self.cache_directory):

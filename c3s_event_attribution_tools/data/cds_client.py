@@ -1,4 +1,5 @@
 import os
+import shutil
 from cdsapi import Client
 from datetime import datetime, timedelta
 from .variable import Variable
@@ -646,15 +647,18 @@ class CDSClient():
                 dataset,
                 req
             ).download(target=zip_path)
-            # extract netcdf from zip and copy to temp_file_path
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                zip_ref.extractall(temp_dir)
-            # find the netcdf file in the extracted files
-            for file_name in zip_ref.namelist():
-                if file_name.endswith('.nc'):
-                    extracted_path = os.path.join(temp_dir, file_name)
-                    os.rename(extracted_path, temp_file_path)
-                    break
+            try:
+                with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                    for file_name in zip_ref.namelist():
+                        if file_name.endswith('.nc'):
+                            # write via .part so an interrupted copy never gets the cache name
+                            part_file_path = temp_file_path + ".part"
+                            with zip_ref.open(file_name) as src, open(part_file_path, 'wb') as dst:
+                                shutil.copyfileobj(src, dst)
+                            os.replace(part_file_path, temp_file_path)
+                            break
+            finally:
+                os.remove(zip_path)
         else:
             Utils.print("Using locally cached CMIP6 data from CDS.")
         return temp_file_path

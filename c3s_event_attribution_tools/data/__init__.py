@@ -66,7 +66,7 @@ class DataClient():
                 Utils.print(f"Failed to initialize Beacon Cache client: {e}. No data will be fetched from Beacon Cache for the current session.")
                 self.beacon_cache = None
         if mars_key and mars_email:
-            self.mars_client = MarsClient(key=mars_key, email=mars_email)  # type: ignore for mars on non-linux platforms
+            self.mars_client = MarsClient(key=mars_key, email=mars_email, cache_directory=self.cache_directory)  # type: ignore for mars on non-linux platforms
         if cordex_arco_token:
             self.cordex_client = CordexClient(cordex_token=cordex_arco_token)
             

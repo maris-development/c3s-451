@@ -1,16 +1,19 @@
 from ecmwfapi import ECMWFService
+from contextlib import contextmanager
 from datetime import datetime, timedelta
-import shutil, subprocess
+from hashlib import sha256
+from typing import Generator
+import os, shutil, subprocess
 import xarray as xr
 import numpy as np
 import iris  # type: ignore
-import tempfile
 
 from .variable import MarsVariable
 from ..utils import Utils
+from ..constants import DEFAULT_CACHE_DIRECTORY
 
 class MarsClient:
-    def __init__(self, key: str, email: str):
+    def __init__(self, key: str, email: str, cache_directory: str | None = None):
         """
         Initialize the MarsClient with credentials for the ECMWF MARS archive.
 
@@ -21,9 +24,15 @@ class MarsClient:
         Parameters:
             key (str):
                 The API key required to authenticate with the ECMWF API.
+            email (str):
+                The email address of the ECMWF account.
+            cache_directory (str | None):
+                Directory for the work files of a request. They are deleted after each request.
+                Default is ./cache relative to the working directory.
         """
         self.key = key
         self.email = email
+        self.cache_directory = cache_directory if cache_directory else DEFAULT_CACHE_DIRECTORY
         self.server = ECMWFService("mars", key=key, url="https://api.ecmwf.int/v1", email=email)
         self.check_cdo()
 
@@ -85,20 +94,37 @@ class MarsClient:
 
         return date_list
 
-    def get_temp_path(self) -> str:
+    @contextmanager
+    def _open_daily(self, request: dict, cdo_operators: list[str]) -> Generator[xr.Dataset, None, None]:
         """
-        Create a temporary file and return its absolute file path.
+        Download a MARS request, aggregate it to daily values with CDO and open the result.
 
-        This helper method initializes a named temporary file with a '.nc'
-        extension. The file is created with 'delete=False' to ensure it
-        persists on disk for subsequent processing by external tools or
-        libraries.
+        Both files are written to the cache directory and deleted when the block ends.
+        Load the data you need inside the block.
 
-        Returns:
-            str: The absolute path to the newly created temporary NetCDF file.
+        Parameters:
+            request (dict): The MARS request.
+            cdo_operators (list[str]): The CDO operators, e.g. ["-daymean", "-shifttime,3hour"].
+
+        Yields:
+            xr.Dataset: The lazily opened daily dataset.
         """
-        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".nc")
-        return temp_file.name
+        request_hash = sha256((str(request) + "=>" + str(cdo_operators)).encode("utf-8")).hexdigest()
+        raw_path = os.path.join(self.cache_directory, f"mars_request_{request_hash}.nc")
+        daily_path = os.path.join(self.cache_directory, f"mars_request_{request_hash}_daily.nc")
+        try:
+            os.makedirs(self.cache_directory, exist_ok=True)
+            self.server.execute(request, target=raw_path)
+            subprocess.run(
+                ["cdo", "-O", "-r", "-f", "nc4", "-s", *cdo_operators, raw_path, daily_path],
+                check=True,
+            )
+            with xr.open_dataset(daily_path, chunks=-1) as ds:
+                yield ds
+        finally:
+            for path in (raw_path, daily_path):
+                if os.path.exists(path):
+                    os.remove(path)
 
     def _normalize_dataset_and_filter_bbox(
         self,
@@ -237,52 +263,27 @@ class MarsClient:
             "param": self.find_param_code("t2m"), # 2m temperature
             "grid": "0.25/0.25", # 0.25 degree grid
             "time": "00:00:00",
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request,target=temp_path)
-        
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            ds = ds.rename({"time": "valid_time"})
 
-        # USE CDO to compute daily mean
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymean",
-                f"-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
+            ds = self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            )
 
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"time": "valid_time"})
-        
-        ds = self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
-        
-        # Filter by time
-        ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
-        # Remove time_bnds if it exists to avoid issues with CDO output
-        if "time_bnds" in ds.variables:
-            ds = ds.drop_vars("time_bnds")
-            
-        return ds
-        
+            # Filter by time
+            ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
+            # Remove time_bnds if it exists to avoid issues with CDO output
+            if "time_bnds" in ds.variables:
+                ds = ds.drop_vars("time_bnds")
+
+            return ds.load()
+
     def fetch_t2m_max_forecast_data(
         self,
         min_date: datetime,
@@ -304,51 +305,26 @@ class MarsClient:
             "param": self.find_param_code("tmax"), 
             "grid": "0.25/0.25", # 0.25 degree grid
             "time": "00:00:00",
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request,target=temp_path)
-        
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            ds = ds.rename({"mx2t6": "t2m", "time": "valid_time"})
 
-        # USE CDO to compute daily mean
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymean",
-                f"-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
+            ds = self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            )
 
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"mx2t6": "t2m", "time": "valid_time"})
-        
-        ds = self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
-        
-        # Filter by time
-        ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
-        # Remove time_bnds if it exists to avoid issues with CDO output
-        if "time_bnds" in ds.variables:
-            ds = ds.drop_vars("time_bnds")
-            
-        return ds
+            # Filter by time
+            ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
+            # Remove time_bnds if it exists to avoid issues with CDO output
+            if "time_bnds" in ds.variables:
+                ds = ds.drop_vars("time_bnds")
+
+            return ds.load()
         
     def fetch_t2m_min_forecast_data(
         self,
@@ -371,51 +347,26 @@ class MarsClient:
             "param": self.find_param_code("tmin"), 
             "grid": "0.25/0.25", # 0.25 degree grid
             "time": "00:00:00",
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request,target=temp_path)
-        
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            ds = ds.rename({"mn2t6": "t2m", "time": "valid_time"})
 
-        # USE CDO to compute daily mean
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymean",
-                f"-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
+            ds = self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            )
 
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"mn2t6": "t2m", "time": "valid_time"})
-        
-        ds = self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
-        
-        # Filter by time
-        ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
-        # Remove time_bnds if it exists to avoid issues with CDO output
-        if "time_bnds" in ds.variables:
-            ds = ds.drop_vars("time_bnds")
-            
-        return ds
+            # Filter by time
+            ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
+            # Remove time_bnds if it exists to avoid issues with CDO output
+            if "time_bnds" in ds.variables:
+                ds = ds.drop_vars("time_bnds")
+
+            return ds.load()
         
     def fetch_mslp_forecast_data(
         self,
@@ -438,51 +389,26 @@ class MarsClient:
             "param": self.find_param_code("mslp"),
             "grid": "0.25/0.25", # 0.25 degree grid
             "time": "00:00:00",
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request,target=temp_path)
-        
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            ds = ds.rename({"time": "valid_time"})
 
-        # USE CDO to compute daily mean
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymean",
-                f"-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
+            ds = self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            )
 
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"time": "valid_time"})
+            # Filter by time
+            ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
+            # Remove time_bnds if it exists to avoid issues with CDO output
+            if "time_bnds" in ds.variables:
+                ds = ds.drop_vars("time_bnds")
 
-        ds = self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
-        
-        # Filter by time
-        ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
-        # Remove time_bnds if it exists to avoid issues with CDO output
-        if "time_bnds" in ds.variables:
-            ds = ds.drop_vars("time_bnds")
-            
-        return ds
+            return ds.load()
         
     def fetch_total_precipitation_forecast_data(
         self,
@@ -505,51 +431,26 @@ class MarsClient:
             "param": self.find_param_code("tp"),
             "grid": "0.25/0.25", # 0.25 degree grid
             "time": "00:00:00",
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request,target=temp_path)
-        
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            ds = ds.rename({"time": "valid_time"})
 
-        # USE CDO to compute daily mean
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymean",
-                f"-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
+            ds = self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            )
 
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"time": "valid_time"})
+            # Filter by time
+            ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
+            # Remove time_bnds if it exists to avoid issues with CDO output
+            if "time_bnds" in ds.variables:
+                ds = ds.drop_vars("time_bnds")
 
-        ds = self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
-        
-        # Filter by time
-        ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
-        # Remove time_bnds if it exists to avoid issues with CDO output
-        if "time_bnds" in ds.variables:
-            ds = ds.drop_vars("time_bnds")
-            
-        return ds
+            return ds.load()
         
     def fetch_z500_forecast_data(
         self,
@@ -572,7 +473,6 @@ class MarsClient:
             "param": self.find_param_code("z500"),
             "grid": "0.25/0.25", # 0.25 degree grid
             "time": "00:00:00",
-            "class": "od",
             "levtype": "pl",
             "levelist": "500",
             "stream": "oper",
@@ -580,45 +480,21 @@ class MarsClient:
             "target": "output",
             "format": "netcdf",
         }
-        
-        temp_path = self.get_temp_path()
-        self.server.execute(request,target=temp_path)
-        
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
 
-        # USE CDO to compute daily mean
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymean",
-                f"-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            ds = ds.rename({"time": "valid_time"})
 
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"time": "valid_time"})
+            ds = self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            )
 
-        ds = self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
-        
-        # Filter by time
-        ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
-        # Remove time_bnds if it exists to avoid issues with CDO output
-        if "time_bnds" in ds.variables:
-            ds = ds.drop_vars("time_bnds")
-            
-        return ds
+            # Filter by time
+            ds = ds.where((ds.valid_time >= np.datetime64(min_date)) & (ds.valid_time <= np.datetime64(max_date)), drop=True)
+            # Remove time_bnds if it exists to avoid issues with CDO output
+            if "time_bnds" in ds.variables:
+                ds = ds.drop_vars("time_bnds")
+
+            return ds.load()
         
     def fetch_operational_data(
         self,
@@ -727,39 +603,17 @@ class MarsClient:
             "param": self.find_param_code("t2m"),  # 2m temperature
             "grid": "0.25/0.25",  # 0.25 degree grid
             "time": time,
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "an",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
-
-        # USE CDO to compute daily mean
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymean",
-                f"-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
-
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"time": "valid_time"})
-        return self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            ds = ds.rename({"time": "valid_time"})
+            return self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            ).load()
 
     def fetch_mslp_operational_data(
         self,
@@ -787,43 +641,22 @@ class MarsClient:
             "param": self.find_param_code("mslp"),
             "grid": "0.25/0.25",
             "time": time,
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "an",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            rename_map = {}
+            if "time" in ds.coords:
+                rename_map["time"] = "valid_time"
+            if rename_map:
+                ds = ds.rename(rename_map)
 
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                "-daymean",
-                "-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
-
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        rename_map = {}
-        if "time" in ds.coords:
-            rename_map["time"] = "valid_time"
-        if rename_map:
-            ds = ds.rename(rename_map)
-
-        return self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
+            return self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            ).load()
 
     def fetch_z500_operational_data(
         self,
@@ -851,7 +684,6 @@ class MarsClient:
             "param": self.find_param_code("z500"),
             "grid": "0.25/0.25",
             "time": time,
-            "class": "od",
             "levtype": "pl",
             "levelist": "500",
             "stream": "oper",
@@ -859,36 +691,16 @@ class MarsClient:
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
+        with self._open_daily(request, ["-daymean", "-shifttime,3hour"]) as ds:
+            rename_map = {}
+            if "time" in ds.coords:
+                rename_map["time"] = "valid_time"
+            if rename_map:
+                ds = ds.rename(rename_map)
 
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                "-daymean",
-                "-shifttime,3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
-
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        rename_map = {}
-        if "time" in ds.coords:
-            rename_map["time"] = "valid_time"
-        if rename_map:
-            ds = ds.rename(rename_map)
-
-        return self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
+            return self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            ).load()
 
     def fetch_t2m_min_operational_data(
         self,
@@ -936,40 +748,18 @@ class MarsClient:
             "param": self.find_param_code("tmin"),  # 2m temperature
             "grid": "0.25/0.25",  # 0.25 degree grid
             "time": time,
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
-
-        # USE CDO to compute daily min
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymin",
-                f"-shifttime,-3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
-
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        Utils.print(ds)
-        ds = ds.rename({"mn2t6": "t2m", "time": "valid_time"})
-        return self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
+        with self._open_daily(request, ["-daymin", "-shifttime,-3hour"]) as ds:
+            Utils.print(ds)
+            ds = ds.rename({"mn2t6": "t2m", "time": "valid_time"})
+            return self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            ).load()
 
     def fetch_t2m_max_operational_data(
         self,
@@ -1018,39 +808,17 @@ class MarsClient:
             "param": self.find_param_code("tmax"),  # 2m temperature
             "grid": "0.25/0.25",  # 0.25 degree grid
             "time": time,
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
-
-        # USE CDO to compute daily max
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            [
-                "cdo",
-                "-O",
-                "-r",
-                "-f",
-                "nc4",
-                "-s",
-                f"-daymax",
-                f"-shifttime,-3hour",
-                temp_path,
-                out_daily,
-            ],
-            check=True,
-        )
-
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"mx2t6": "t2m", "time": "valid_time"})
-        return self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
+        with self._open_daily(request, ["-daymax", "-shifttime,-3hour"]) as ds:
+            ds = ds.rename({"mx2t6": "t2m", "time": "valid_time"})
+            return self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            ).load()
 
     def fetch_total_precipitation_operational_data(
         self,
@@ -1098,28 +866,17 @@ class MarsClient:
             "param": self.find_param_code("tp"),  # total precipitation
             "grid": "0.25/0.25",  # 0.25 degree grid
             "time": time,
-            "class": "od",
             "levtype": "sfc",
             "stream": "oper",
             "type": "fc",
             "target": "output",
             "format": "netcdf",
         }
-        temp_path = self.get_temp_path()
-        self.server.execute(request, target=temp_path)
-
-        # USE CDO to compute daily sum
-        out_daily = temp_path.replace(".nc", "_daily.nc")
-        subprocess.run(
-            ["cdo", "-O", "-r", "-f", "nc4", "-s", f"-daysum", temp_path, out_daily],
-            check=True,
-        )
-
-        ds = xr.open_dataset(out_daily, chunks=-1)
-        ds = ds.rename({"time": "valid_time"})
-        return self._normalize_dataset_and_filter_bbox(
-            ds, min_lon, max_lon, min_lat, max_lat
-        )
+        with self._open_daily(request, ["-daysum"]) as ds:
+            ds = ds.rename({"time": "valid_time"})
+            return self._normalize_dataset_and_filter_bbox(
+                ds, min_lon, max_lon, min_lat, max_lat
+            ).load()
 
     def find_param_code(self, name: str) -> str | None:
         """

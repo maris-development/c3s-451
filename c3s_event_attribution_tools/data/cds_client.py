@@ -38,7 +38,7 @@ class CDSClient():
         else:
             self.cache_directory = DEFAULT_CACHE_DIRECTORY
 
-    def _get_temp_dir(self) -> str:
+    def _get_cache_dir(self) -> str:
         
         if not os.path.exists(self.cache_directory):
             os.makedirs(self.cache_directory)
@@ -635,33 +635,44 @@ class CDSClient():
         dataset = "projections-cmip6"
         req = self._build_request_cmip6(variable.cds_name(), model, time_range, bbox, experiment, temporal_resolution)
         req_hash = sha256(str(req).encode('utf-8')).hexdigest()
-        # Fetch the temporary directory of the OS
-        temp_dir = self._get_temp_dir()
-        temp_file_path = os.path.join(temp_dir, f"cds_cmip6_{req_hash}.nc")
-        
+        cache_dir = self._get_cache_dir()
+        temp_file_path = os.path.join(cache_dir, f"cds_cmip6_{req_hash}.nc")
+
         if not os.path.exists(temp_file_path):
             Utils.print("Downloading CMIP6 data from CDS, this may take a while...")
-            zip_path = os.path.join(temp_dir, f"cds_cmip6_{req_hash}.zip")
+            zip_path = os.path.join(cache_dir, f"cds_cmip6_{req_hash}.zip")
             # download as zip and extract
             self.cds_client.retrieve(
                 dataset,
                 req
             ).download(target=zip_path)
             try:
-                with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                    for file_name in zip_ref.namelist():
-                        if file_name.endswith('.nc'):
-                            # write via .part so an interrupted copy never gets the cache name
-                            part_file_path = temp_file_path + ".part"
-                            with zip_ref.open(file_name) as src, open(part_file_path, 'wb') as dst:
-                                shutil.copyfileobj(src, dst)
-                            os.replace(part_file_path, temp_file_path)
-                            break
+                self._extract_netcdf(zip_path, temp_file_path)
             finally:
                 os.remove(zip_path)
         else:
             Utils.print("Using locally cached CMIP6 data from CDS.")
         return temp_file_path
+
+    @staticmethod
+    def _extract_netcdf(zip_path: str, target_path: str) -> None:
+        """
+        Copy the first .nc member of a zip file to target_path.
+
+        The copy goes through a .part file, so an interrupted copy never gets the target name.
+
+        Raises:
+            FileNotFoundError: If the zip file has no .nc member.
+        """
+        with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+            for file_name in zip_ref.namelist():
+                if file_name.endswith('.nc'):
+                    part_file_path = target_path + ".part"
+                    with zip_ref.open(file_name) as src, open(part_file_path, 'wb') as dst:
+                        shutil.copyfileobj(src, dst)
+                    os.replace(part_file_path, target_path)
+                    return
+        raise FileNotFoundError(f"The CDS download '{zip_path}' has no .nc file.")
         
     def fetch_cmip6_xr(self, variable: Variable.CMIP6, model: str, bbox: tuple[float, float, float, float], time_range: tuple[datetime, datetime], experiment: str = "ssp5_8_5", temporal_resolution: str = "daily") -> xr.Dataset:
         file = self._fetch_data_cmip6_netcdf(variable, model, bbox, time_range, experiment, temporal_resolution)
@@ -728,41 +739,37 @@ class CDSClient():
             "period": [period]
         }
         
-        zip_file_path = self._execute_cds_request(dataset, request)
-        temp_dir = self._get_temp_dir()
+        cache_dir = self._get_cache_dir()
         req_hash = sha256(str(request).encode('utf-8')).hexdigest()
-        temp_file_path = os.path.join(temp_dir, f"cds_cmip5_{req_hash}.nc")
-        # If file exists, remove it
-        if os.path.exists(temp_file_path):
-            os.remove(temp_file_path)
-        # extract netcdf from zip and copy to temp_file_path
-        with zipfile.ZipFile(zip_file_path, 'r') as zip_ref:
-            zip_ref.extractall(temp_dir)
-            # find the netcdf file in the extracted files
-            for file_name in zip_ref.namelist():
-                if file_name.endswith('.nc'):
-                    extracted_path = os.path.join(temp_dir, file_name)
-                    os.rename(extracted_path, temp_file_path)
-                    break
-        
+        temp_file_path = os.path.join(cache_dir, f"cds_cmip5_{req_hash}.nc")
+
+        if not os.path.exists(temp_file_path):
+            zip_file_path = self._execute_cds_request(dataset, request, extension=".zip")
+            try:
+                self._extract_netcdf(zip_file_path, temp_file_path)
+            finally:
+                os.remove(zip_file_path)
+        else:
+            Utils.print("Using locally cached CMIP5 data from CDS.")
+
         return temp_file_path
-    
-    def _execute_cds_request(self, dataset: str, request: dict, no_cache: bool = False) -> str:
+
+    def _execute_cds_request(self, dataset: str, request: dict, no_cache: bool = False, extension: str = ".nc") -> str:
         """
         Execute a CDS API request and return the path to the downloaded file.
         Args:
             dataset (str): _dataset name in CDS
             request (dict): _request parameters for CDS
             no_cache (bool, optional): If True, force re-download even if cached file exists. Defaults to False.
+            extension (str, optional): Extension of the cached file. It must match the format CDS returns, because the validity check depends on it. Defaults to ".nc".
 
         Returns:
             str: Path to the downloaded file.
         """
         hashable_request = str(request) + "=>" + dataset
         request_hash = sha256(hashable_request.encode('utf-8')).hexdigest()
-        # Fetch the temporary directory of the OS
-        temp_dir = self._get_temp_dir()
-        temp_file_path = os.path.join(temp_dir, f"cds_request_{request_hash}.nc")
+        cache_dir = self._get_cache_dir()
+        temp_file_path = os.path.join(cache_dir, f"cds_request_{request_hash}{extension}")
         
         # Check if a usable file already exists to avoid re-downloading
         if not no_cache and os.path.exists(temp_file_path) and not Utils.is_valid_data_file(temp_file_path):

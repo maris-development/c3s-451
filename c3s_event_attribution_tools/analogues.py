@@ -19,6 +19,7 @@ import matplotlib
 import pandas as pd
 
 from .utils import Utils
+from .plot import Plot
 
 # iris doesnt work on windows
 try:
@@ -1403,7 +1404,7 @@ class Analogues:
     def plot_correlation_map(z_data:iris.cube.Cube, z500_correlation:np.ndarray,
                              slp_correlation:np.ndarray,region:list[float],
                              z500_domain: list[float], slp_domain:list[float],
-                             draw_labels:bool=True, fig_size:tuple[float, float]=(10,10)
+                             draw_labels:bool=True, fig_size:tuple[float, float]=(10,10), save_path:str|bool|None=None
                             ) -> tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
 
         '''
@@ -1426,6 +1427,8 @@ class Analogues:
                 Draw labels?
             fig_size (tuple[float, float]):
                 Figure size
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             fig (matplotlib.figure.Figure):
@@ -1462,6 +1465,7 @@ class Analogues:
         cbar.ax.set_yticklabels(['-1', '0', '1'])
         plt.tight_layout()
 
+        Plot.save_figure(fig, save_path, "plot_correlation_map")
         return fig, ax
     
     @staticmethod
@@ -1496,7 +1500,7 @@ class Analogues:
     # Violin Plot (to visually check the result)
     @staticmethod
     def violin_plot(Haz:str, II_event:iris.cube.Cube, II_z500:list, II_slp:list,
-                    fig_size:tuple[float, float]=(2.5, 2.5)
+                    fig_size:tuple[float, float]=(2.5, 2.5), save_path:str|bool|None=None
                     ) -> tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
 
         '''
@@ -1513,6 +1517,8 @@ class Analogues:
                 Distribution of slp index values
             fig_size (tuple[float, float]):
                 Figure size
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
         
         Returns:
             fig (matplotlib.figure.Figure):
@@ -1540,12 +1546,13 @@ class Analogues:
         else:
             axs.set_title(('%.2f'%t), pad=-20, loc='left')
 
+        Plot.save_figure(fig, save_path, "violin_plot")
         return fig, axs
 
     # Shown for larger range of analogue proportions
     @staticmethod
     def plot_analogue_proportions(II_event:iris.cube.Cube, II_z500:list, II_slp:list, N:int,
-                                  fig_size:tuple[float,float]=(2.5, 2.5), xlim:int=10
+                                  fig_size:tuple[float,float]=(2.5, 2.5), xlim:int=10, save_path:str|bool|None=None
                                   ) -> tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
         
         '''
@@ -1564,6 +1571,8 @@ class Analogues:
                 Figure size
             xlim (int): 
                 Left horizontal plot limit
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             fig (matplotlib.figure.Figure):
@@ -1591,12 +1600,13 @@ class Analogues:
         axs.set_ylabel('Hazard')
         axs.set_xlabel('# of analogues')
 
+        Plot.save_figure(fig, save_path, "plot_analogue_proportions")
         return fig, axs
 
     # Plot: Analogue variable
     @staticmethod
     def plot_analogue_variable(ana_var:str, event_cube:iris.cube.Cube, selected_daily_cube:iris.cube.Cube,
-                               dates_past:list, dates_prst:list, event_date:list, region:list[float]
+                               dates_past:list, dates_prst:list, event_date:list, region:list[float], save_path:str|bool|None=None
                                ) -> tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
         
         '''
@@ -1615,6 +1625,8 @@ class Analogues:
                 Present dates
             event_date (list):
                 Date of the event
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
         
         Returns:
             fig (matplotlib.figure.Figure):
@@ -1670,13 +1682,14 @@ class Analogues:
 
         fig.suptitle('Analogue Variable: '+ ana_var)
 
+        Plot.save_figure(fig, save_path, "plot_analogue_variable")
         return fig, ax
 
     @staticmethod
     def plot_z500_slp_t2m_tp(ana_var:str, var_list:list[str], cube_map:dict[str, iris.cube.Cube], 
                              R2:list[float], region:list[float], poly_region:list[float], sig_field:list,
                              event_date:list, dates_past:list, dates_prst:list,
-                             fig_size:tuple[float, float]=(12,12), dpi:int=200,  parameter:str='Tmean'
+                             fig_size:tuple[float, float]=(12,12), dpi:int=200,  parameter:str='Tmean', save_path:str|bool|None=None
                              ) -> tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
         
         '''
@@ -1721,6 +1734,8 @@ class Analogues:
                 Figure size
             dpi (int):
                 Dots per inch
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
         
         Returns:
             fig (matplotlib.figure.Figure):
@@ -1933,12 +1948,13 @@ class Analogues:
         Analogues.plot_box(ax, region)
         Analogues.plot_region(ax, poly_region)
 
+        Plot.save_figure(fig, save_path, "plot_z500_slp_t2m_tp")
         return fig, ax
 
 
     @staticmethod
     def plot_frequency_timeseries(yr_vals:list, roll_vals:list, Y1:int, Y2:int,
-                                  fig_size:tuple[float,float]=(8,4)
+                                  fig_size:tuple[float,float]=(8,4), save_path:str|bool|None=None
                                   ) -> tuple[matplotlib.figure.Figure, matplotlib.axes.Axes, list, list]:
         
         '''
@@ -1960,6 +1976,8 @@ class Analogues:
                 Eng year for analysis range
             fig_size (tuple[float, float]):
                 Figure size
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
         
         Returns:
             fig (matplotlib.figure.Figure):
@@ -2009,13 +2027,14 @@ class Analogues:
         ax.set_xlim([Y1, Y2])
         ax.legend(loc=2)
 
+        Plot.save_figure(fig, save_path, "plot_frequency_timeseries")
         return fig, ax, [slope5, slope10, slope20], [pval_5, pval_10, pval_20]
 
     @staticmethod
     def plot_postage_stamps(ana_var:str, haz_var:str, cube_map:dict[str, iris.cube.Cube], event_date:list,
                             region:list, cmap:ListedColormap, dates_plot:list,
                             circ_past:iris.cube.CubeList, haz_past:iris.cube.CubeList,
-                            circ_plot:int, n:int, fig_size:tuple[float, float]=(12,12), poly_region:list[float]=None
+                            circ_plot:int, n:int, fig_size:tuple[float, float]=(12,12), poly_region:list[float]=None, save_path:str|bool|None=None
                             ) -> tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
         
         '''
@@ -2051,6 +2070,8 @@ class Analogues:
                 Number of analogue dates to plot.
             fig_size (tuple[float, float]):
                 Figure size
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
         
         Returns:
             fig (matplotlib.figure.Figure):
@@ -2130,6 +2151,7 @@ class Analogues:
             ax.set_title('Analogue: '+str(dates_plot[i][-2:])+calendar.month_abbr[int(dates_plot[i][4:-2])]+str(dates_plot[i][:4]), loc='left',
                          fontsize=8)
 
+        Plot.save_figure(fig, save_path, "plot_postage_stamps")
         return fig, axs
 
 

@@ -1582,7 +1582,8 @@ class Process:
         r_code = """
         analyze_extreme_scenario <- function(model_name, rp, model_df, gmst_df, 
                                             y_start, y_end, y_now, nsamp,dGMST_target, 
-                                            scenario_label, dist, type, lower, save_dir) {
+                                            scenario_label, dist, type, lower, save_dir,
+                                            dGMST_hist = 1.4, nsamp_plot = 100) {
             
             cat(paste0("   Scenario [", scenario_label, "]: Years ", y_start, "-", y_end, "\n"))
             
@@ -1623,7 +1624,7 @@ class Process:
             }
             
             # Math on dataframes preserves the dataframe structure in R
-            cov_hist <- cov_now - 1.4
+            cov_hist <- cov_now - dGMST_hist
             cov_fut  <- cov_now + dGMST_target
 
             # 4. Extract Results
@@ -1660,7 +1661,7 @@ class Process:
                     # Use 'cov_hist' (cov_cf) exactly like your original loop
                     png(fname, width = 480, height = 360)
                     plot_returnlevels(mdl, cov_f = cov_now, cov_cf = cov_hist, 
-                                    ev = val_to_plot, nsamp = 100, main = paste(model_name, scenario_label))
+                                    ev = val_to_plot, nsamp = nsamp_plot, main = paste(model_name, scenario_label))
                     dev.off()
                 }, error = function(e) if (dev.cur() > 1) dev.off())
                 
@@ -1677,7 +1678,8 @@ class Process:
         r_code = """
         analyze_extreme_scenario_2nd_cov <- function(model_name, rp, model_df, gmst_df, enso_df, 
                                             y_start, y_end, y_now, nsamp,dGMST_hist, dGMST_fut, nino_hist, nino_fut, 
-                                            scenario_label, dist, type, lower, save_dir, second_cov, nino_obs_now) {
+                                            scenario_label, dist, type, lower, save_dir, second_cov, nino_obs_now,
+                                            nsamp_plot = 100) {
             
             cat(paste0("   Scenario [", scenario_label, "]: Years ", y_start, "-", y_end, "\n"))
             
@@ -1841,7 +1843,7 @@ class Process:
                 # Use 'cov_hist' (cov_cf) exactly like your original loop
                 png(fname, width = 480, height = 360)
                 plot_returnlevels(mdl, cov_f = cov_now, cov_cf = cov_hist, 
-                                ev = val_to_plot, nsamp = 100, main = paste(model_name, scenario_label))
+                                ev = val_to_plot, nsamp = nsamp_plot, main = paste(model_name, scenario_label))
                 dev.off()
                 cat(sprintf("      [DBG] Plot saved: %s\n", fname))
             }, error = function(e) {

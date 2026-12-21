@@ -192,8 +192,9 @@ class DataClient():
         bbox:tuple[float, float, float, float],
         time_ranges: list[tuple[datetime, datetime]],
         variable: Variable.ERA5DailySingleLevel,
-        ) -> xr.Dataset | None:
+        ) -> xr.Dataset:
         
+        min_lon, min_lat, max_lon, max_lat = bbox
         all_dss: List[xr.Dataset] = []
         for time_range in time_ranges:
             
@@ -252,7 +253,6 @@ class DataClient():
 
                     # Strictly limit MARS retrieval to the rolling last 7 days.
                     if mars_fetch_start <= mars_fetch_end:
-                        min_lon, min_lat, max_lon, max_lat = bbox
                         mars_ds = self.mars_client.fetch_operational_data(
                             variable=variable.mars_variable(),
                             min_date=mars_fetch_start,
@@ -414,8 +414,9 @@ class DataClient():
         time_ranges: list[tuple[datetime, datetime]],
         variable: Variable.ERA5DailyPressureLevels,
         levels: list[int],
-        ) -> xr.Dataset | None:
+        ) -> xr.Dataset:
                 
+        min_lon, min_lat, max_lon, max_lat = bbox
         all_dss: List[xr.Dataset] = []
         for time_range in time_ranges:
             
@@ -478,7 +479,6 @@ class DataClient():
 
                     # Strictly limit MARS retrieval to the rolling last 7 days.
                     if mars_fetch_start <= mars_fetch_end:
-                        min_lon, min_lat, max_lon, max_lat = bbox
                         mars_ds = self.mars_client.fetch_operational_data(
                             variable=variable.mars_variable(),
                             min_date=mars_fetch_start,

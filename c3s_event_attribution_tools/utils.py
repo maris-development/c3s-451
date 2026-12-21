@@ -1672,11 +1672,11 @@ class Utils:
                     "to_unit": "mm",
                 },
             }
-        try:
-            return PARAMETER_CONFIG.get(parameter)
-        except Exception as e:
-            Utils.print(f"Error retrieving parameter config for {parameter}: {e}")
-            return None
+        if parameter not in PARAMETER_CONFIG:
+            raise ValueError(f"Config for parameter '{parameter}' does not exist. "
+                             f"Available parameters: {list(PARAMETER_CONFIG.keys())}")
+
+        return PARAMETER_CONFIG[parameter]
 
     @staticmethod
     def var_map(parameter: str, model: str) -> str:

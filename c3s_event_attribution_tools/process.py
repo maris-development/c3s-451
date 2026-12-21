@@ -1582,7 +1582,8 @@ class Process:
         r_code = """
         analyze_extreme_scenario <- function(model_name, rp, model_df, gmst_df, 
                                             y_start, y_end, y_now, nsamp,dGMST_target, 
-                                            scenario_label, dist, type, lower, save_dir) {
+                                            scenario_label, dist, type, lower, save_dir,
+                                            dGMST_hist = 1.4) {
             
             cat(paste0("   Scenario [", scenario_label, "]: Years ", y_start, "-", y_end, "\n"))
             
@@ -1623,7 +1624,7 @@ class Process:
             }
             
             # Math on dataframes preserves the dataframe structure in R
-            cov_hist <- cov_now - 1.4
+            cov_hist <- cov_now - dGMST_hist
             cov_fut  <- cov_now + dGMST_target
 
             # 4. Extract Results

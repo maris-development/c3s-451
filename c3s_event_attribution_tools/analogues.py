@@ -983,6 +983,7 @@ class Analogues:
             iris.cube.Cube: Loaded iris cube from NetCDF
         '''
 
+        Utils.repair_time_units_file(path)
         cubes = iris.load(path)
         try:
             cube = cubes[0]
@@ -990,7 +991,7 @@ class Analogues:
             Utils.print("Error reading cubes for %s", path)
             raise FileNotFoundError
         return cube
-    
+
     def extract_months(cube:iris.cube.Cube, months:list[str]) -> iris.cube.Cube:
         '''
         Extract months from cube

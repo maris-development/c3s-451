@@ -12,7 +12,9 @@ from shapely.geometry import Polygon, box
 import base64
 from io import BytesIO
 from .plot import *
+import netCDF4
 import os
+import shutil
 import zipfile
 import warnings
 import calendar
@@ -987,7 +989,72 @@ class Utils:
                 continue
 
         return df_dict
-    
+
+    @staticmethod
+    def repair_time_units(ds: xr.Dataset) -> xr.Dataset:
+        """
+        Remove the stored units from all datetime variables, so that xarray chooses new units when it writes the dataset.
+
+        Beacon 2.x writes time in "nanoseconds since 1970-01-01". cftime and Iris
+        do not accept nanoseconds, so a file written with these units fails in Iris.
+
+        Args:
+            ds (xr.Dataset): Dataset with datetime variables, for example from Beacon or from the local cache.
+
+        Returns:
+            xr.Dataset: The same dataset without stored units on its datetime variables.
+        """
+        for var in ds.variables.values():
+            if np.issubdtype(var.dtype, np.datetime64):
+                var.encoding.pop('units', None)
+        return ds
+
+    @staticmethod
+    def repair_time_units_file(path: str) -> bool:
+        """
+        Convert time variables in "nanoseconds since ..." in a NetCDF file to a unit that cftime and Iris accept.
+
+        Beacon 2.x writes time in nanoseconds, and older notebook files keep these units.
+        The function selects the largest unit that holds all values exactly, from days down to microseconds.
+        It changes a copy of the file and replaces the original only after a complete write.
+
+        Args:
+            path (str): Location of the NetCDF file.
+
+        Returns:
+            bool: True if the file was changed, False otherwise.
+        """
+        unit_sizes = [('days', 86_400_000_000_000), ('hours', 3_600_000_000_000), ('minutes', 60_000_000_000),
+                      ('seconds', 1_000_000_000), ('milliseconds', 1_000_000), ('microseconds', 1_000)]
+
+        with netCDF4.Dataset(path) as ds:
+            names = [name for name, var in ds.variables.items()
+                     if str(getattr(var, 'units', '')).strip().startswith('nanoseconds since')]
+        if not names:
+            return False
+
+        part_path = path + '.part'
+        shutil.copy2(path, part_path)
+        try:
+            with netCDF4.Dataset(part_path, 'a') as ds:
+                for name in names:
+                    var = ds.variables[name]
+                    var.set_auto_maskandscale(False)
+                    values = np.asarray(var[:], dtype=np.int64)
+                    for unit, size in unit_sizes:
+                        if np.all(values % size == 0):
+                            var[:] = values // size
+                            var.units = var.units.strip().replace('nanoseconds', unit, 1)
+                            break
+                    else:
+                        Utils.print(f"Could not convert time units of {name} in {path}: values need nanoseconds.")
+            os.replace(part_path, path)
+        finally:
+            if os.path.exists(part_path):
+                os.remove(part_path)
+        Utils.print(f"Converted nanosecond time units in {path}.")
+        return True
+
     @staticmethod
     def generate_month_windows(start_year, end_date, months):
         """

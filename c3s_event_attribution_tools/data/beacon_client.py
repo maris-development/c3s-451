@@ -58,7 +58,7 @@ class BeaconClient():
         """
         min_age = pd.Timestamp.now() - pd.Timedelta(days=BEACON_CACHE_MIN_AGE_DAYS)
         if pd.Timestamp(time_range[1]) > min_age:
-            return fetch()
+            return Utils.repair_time_units(fetch())
 
         full_key = (self.beacon_cache_url, *key, pd.Timestamp(time_range[0]).isoformat(), pd.Timestamp(time_range[1]).isoformat())
         key_hash = sha256(repr(full_key).encode('utf-8')).hexdigest()
@@ -66,9 +66,9 @@ class BeaconClient():
 
         if Utils.is_valid_data_file(file_path):
             Utils.print("Using locally cached data from Beacon.")
-            return xr.load_dataset(file_path)
+            return Utils.repair_time_units(xr.load_dataset(file_path))
 
-        ds = fetch()
+        ds = Utils.repair_time_units(fetch())
         if ds.sizes.get('valid_time', 0) == 0:
             return ds
 

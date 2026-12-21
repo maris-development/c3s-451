@@ -435,7 +435,7 @@ class Plot:
         return os.path.splitext(os.path.basename(path))[0]
 
     @staticmethod
-    def save_figure(fig:plt.Figure, save_path:str|bool|None, default_name:str, dpi:int=150) -> str|None:
+    def save_figure(fig:plt.Figure, save_path:str|bool|None, default_name:str|None=None, dpi:int=150) -> str|None:
         '''
         Saves a figure as a PNG file with a timestamp in its name.
 
@@ -449,8 +449,9 @@ class Plot:
                 - False: do not save.
                 - "name": save to `Plot.image_directory` as `name`.
                 - "dir/name": save to `dir` as `name`.
-            default_name (str, required):
+            default_name (str, optional):
                 The name to use after the notebook name when `save_path` is None, normally the plot function name.
+                Not used when `save_path` is a name. Defaults to "figure".
             dpi (int, optional):
                 Dots per inch of the saved image. Defaults to 150.
 
@@ -463,7 +464,7 @@ class Plot:
 
         if save_path is None:
             directory = Plot.image_directory
-            name = "_".join(n for n in (Plot.notebook_name(), default_name) if n)
+            name = "_".join(n for n in (Plot.notebook_name(), default_name or "figure") if n)
         else:
             directory, name = os.path.split(str(save_path))
             directory = directory or Plot.image_directory

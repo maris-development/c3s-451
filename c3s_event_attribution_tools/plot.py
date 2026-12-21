@@ -28,6 +28,7 @@ from matplotlib.colors import LogNorm
 import matplotlib.patches as mpatches
 import matplotlib.lines as mlines
 import matplotlib.gridspec as gridspec
+from IPython import get_ipython
 from IPython.display import display, clear_output
 import re
 from shapely.geometry import box
@@ -76,6 +77,9 @@ class Plot:
     '''
     Class containing static methods for plotting geospatial data with appropriate colormaps and styles.
     '''
+
+    # Notebooks set this to their your_save_directory; the default matches theirs.
+    image_directory = os.path.join('.', 'data')
     
     
     @staticmethod
@@ -411,6 +415,73 @@ class Plot:
 
         return fig, ax_img
 
+    @staticmethod
+    def notebook_name() -> str|None:
+        '''
+        Returns the file name of the running notebook, without its extension.
+
+        A kernel does not know its notebook, so this reads the value that the front end sets:
+        `__vsc_ipynb_file__` in VS Code, or the `JPY_SESSION_NAME` environment variable in Jupyter Server 2 and later.
+
+        Returns:
+            str | None:
+                The notebook name, or None if the front end does not supply it.
+        '''
+        shell = get_ipython()
+        path = shell.user_ns.get("__vsc_ipynb_file__") if shell is not None else None
+        path = path or os.environ.get("JPY_SESSION_NAME")
+        if not path:
+            return None
+        return os.path.splitext(os.path.basename(path))[0]
+
+    @staticmethod
+    def save_figure(fig:plt.Figure, save_path:str|bool|None, default_name:str, dpi:int=150) -> str|None:
+        '''
+        Saves a figure as a PNG file with a timestamp in its name.
+
+        The file name always ends in `_<YYYYmmdd-HHMMSS>.png`. If that file exists, a counter is added (`_2`, `_3`, ...).
+
+        Parameters:
+            fig (matplotlib.figure.Figure, required):
+                The figure to save.
+            save_path (str | bool | None, required):
+                - None: save to `Plot.image_directory` as `<notebook>_<default_name>`.
+                - False: do not save.
+                - "name": save to `Plot.image_directory` as `name`.
+                - "dir/name": save to `dir` as `name`.
+            default_name (str, required):
+                The name to use after the notebook name when `save_path` is None, normally the plot function name.
+            dpi (int, optional):
+                Dots per inch of the saved image. Defaults to 150.
+
+        Returns:
+            str | None:
+                The path of the saved file, or None if `save_path` is False.
+        '''
+        if save_path is False:
+            return None
+
+        if save_path is None:
+            directory = Plot.image_directory
+            name = "_".join(n for n in (Plot.notebook_name(), default_name) if n)
+        else:
+            directory, name = os.path.split(str(save_path))
+            directory = directory or Plot.image_directory
+            if name.lower().endswith(".png"):
+                name = name[:-4]
+
+        os.makedirs(directory, exist_ok=True)
+        stem = f"{name}_{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        path = os.path.join(directory, f"{stem}.png")
+        counter = 2
+        while os.path.exists(path):
+            path = os.path.join(directory, f"{stem}_{counter}.png")
+            counter += 1
+
+        fig.savefig(path, dpi=dpi, bbox_inches="tight")
+        print(f"Figure saved: {path}")
+        return path
+
 
 
 
@@ -433,7 +504,8 @@ class Plot:
                 marker:str='s',
                 add_logos:bool=True,
                 polygon_color='cyan',
-                ax=None):
+                ax=None,
+                save_path:str|bool|None=None):
         '''
         Plots a single map of a GeoDataFrame, applying appropriate colormap and cartographic context.
 
@@ -480,6 +552,9 @@ class Plot:
                 Color for the overlaid polygons. Defaults to 'cyan'.
             ax (matplotlib.axes.Axes, optional):
                 An existing Matplotlib Axes object to plot onto. Defaults to None.
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save.
+                Defaults to None: an automatic name, or no save if `ax` is given (the caller owns the figure).
 
         Returns:
             data (tuple[matplotlib.figure.Figure, matplotlib.axes.Axes] | tuple[matplotlib.figure.Figure, matplotlib.axes.Axes, matplotlib.axes.Axes]):
@@ -490,6 +565,9 @@ class Plot:
         '''
         # get colormap
         gdfs_local = gdf.copy()
+
+        if ax is not None and save_path is None:
+            save_path = False
 
         if ax is None:
             fig, ax = plt.subplots(
@@ -573,11 +651,12 @@ class Plot:
         plt.setp(plt.getp(cbar.ax.axes, 'xticklabels'),
                 family=FONT_ROBOTO_CONDENSED_REGULAR.get_name(), fontsize=13)
 
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=0)
-            return fig, ax, img_ax
-        else:
-            return fig, ax, None
+
+        Plot.save_figure(fig, save_path, "plot_gdf")
+        return fig, ax, img_ax
 
 
     # adjust this so:
@@ -603,7 +682,8 @@ class Plot:
                     marker:str='s',
                     shared_colorbar:bool=True,
                     add_logos:bool=True,
-                    polygon_color='cyan'
+                    polygon_color='cyan',
+                    save_path:str|bool|None=None
     ) -> tuple[plt.Figure, np.ndarray[plt.Axes]] | tuple[plt.Figure, np.ndarray[plt.Axes], plt.Axes]:
         '''
         Generates a multi-panel subplot visualization of a GeoDataFrame, typically for time series data.
@@ -655,6 +735,8 @@ class Plot:
                 Whether to add a custom image/logo below the plot. Defaults to True.
             polygon_color (str, optional):
                 Color for the overlaid polygons. Defaults to 'cyan'.
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             tuple[matplotlib.figure.Figure, np.ndarray[matplotlib.axes.Axes]] | tuple[matplotlib.figure.Figure, np.ndarray[matplotlib.axes.Axes], matplotlib.axes.Axes]:
@@ -808,11 +890,12 @@ class Plot:
         if subtitle:
             fig.suptitle(subtitle)
 
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-0.1)
-            return fig, axes, img_ax
-        else:
-            return fig, axes, None
+
+        Plot.save_figure(fig, save_path, "subplot_gdf")
+        return fig, axes, img_ax
 
 
 
@@ -824,7 +907,8 @@ class Plot:
                   cmap=None,
                   norm=None,
                   layer_type:str="elevation",
-                  projection:cartopy.crs=ccrs.PlateCarree()
+                  projection:cartopy.crs=ccrs.PlateCarree(),
+                  save_path:str|bool|None=None
                 ) -> tuple[plt.Figure, plt.Axes]:
         '''
         Plots geographical polygon boundaries over a base map, optionally displaying background raster data.
@@ -851,6 +935,8 @@ class Plot:
                 to determine default styling. Defaults to "elevation".
             projection (cartopy.crs, optional):
                 The Cartopy coordinate reference system for the map. Defaults to ccrs.PlateCarree().
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
@@ -900,6 +986,8 @@ class Plot:
         # Plot selected polygons
         ax.add_geometries(polygons, crs=projection, facecolor='none', 
                         edgecolor='red', linewidth=2, zorder=6)
+
+        Plot.save_figure(fig, save_path, "plot_poly")
         return fig, ax
 
 
@@ -955,7 +1043,7 @@ class Plot:
 
 
     @staticmethod
-    def elevation_region(polygons, elevation_nc, bbox, threshold, add_logos=True):
+    def elevation_region(polygons, elevation_nc, bbox, threshold, add_logos=True, save_path=None):
         """
         Subsets a list of polygons based on an elevation threshold and visualizes the result.
 
@@ -971,6 +1059,7 @@ class Plot:
             threshold (float): Elevation threshold in meters.
             add_logos (bool): Whether to append logos to the bottom of the figure.
             LOGO_HORIZON_PATH (str): File path for the logo image.
+            save_path (str | bool | None): Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             tuple: (fig, ax, img_ax, adjusted_polygons)
@@ -1077,18 +1166,20 @@ class Plot:
         ax.set_title(f"Elevation Mask: < {threshold}m", fontsize=15)
 
         # --- 4. Final Processing ---
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-.1)
-            return fig, ax, img_ax, adjusted_polygons
-        
-        return fig, ax, None, adjusted_polygons
+
+        Plot.save_figure(fig, save_path, "elevation_region")
+        return fig, ax, img_ax, adjusted_polygons
 
 
     @staticmethod
     def plot_timeserie(data, value_col:str, title:str, x_label:str, y_label:str, datetime_col:str='valid_time', 
                     fig_size:tuple=(12,6), dpi:int=100, show_grid:bool=True, line_style:str=':', marker_style:str=None, 
                     draw_style:str='default', label_rotation:int=0, line_width:float=1.5, labelticks:list[str]=None, labels:list[str]=None,
-                    add_logos:bool=True, center_month_labels:bool=False, full_month_names:bool=False, ax=None, ci:bool = False):
+                    add_logos:bool=True, center_month_labels:bool=False, full_month_names:bool=False, ax=None, ci:bool = False,
+                    save_path:str|bool|None=None):
         '''
         Plots a time series from a DataFrame column.
 
@@ -1141,6 +1232,9 @@ class Plot:
             ci (bool):
                 Plot confidence interval shading if True. Expects columns {value_col}_ci_lower
                 and {value_col}_ci_upper
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save.
+                Defaults to None: an automatic name, or no save if `ax` is given (the caller owns the figure).
 
         Returns:
             data (tuple[matplotlib.figure.Figure, matplotlib.axes.Axes, matplotlib.axes.Axes | None]):
@@ -1149,6 +1243,9 @@ class Plot:
                 - ax: The Matplotlib Axes object with the time series plot.
                 - img_ax: The Axes object containing the added logo, or None if `add_logos` is False.
         '''
+
+        if ax is not None and save_path is None:
+            save_path = False
 
         #set font family globally
         if ax is None:
@@ -1199,18 +1296,19 @@ class Plot:
         
         fig.subplots_adjust(bottom=0.15)
 
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-.1)
-            return fig, ax, img_ax
-        else:
-            img_ax = None
-            return fig, ax, img_ax
+
+        Plot.save_figure(fig, save_path, "plot_timeserie")
+        return fig, ax, img_ax
 
     @staticmethod
     def plot_n_days(
         rolled_data_list:list[gpd.GeoDataFrame], value_col:str, parameter:str, event_date:datetime,
         labelticks:list[int], labels:list[any], days:list[int], title:str,
-        datetime_col:str="valid_time", add_logos:bool=True, fig_height:int=3, xtick_rotation:int=0, ncols:int=0, daily:bool=True
+        datetime_col:str="valid_time", add_logos:bool=True, fig_height:int=3, xtick_rotation:int=0, ncols:int=0, daily:bool=True,
+        save_path:str|bool|None=None
     ):
         '''
         Plots multiple time series showing rolling data accumulations over different day windows.
@@ -1255,6 +1353,8 @@ class Plot:
                 line covers the 12 months that end on the event month. The event year part
                 is black, the previous year part is red, and a legend is added.
                 Defaults to True.
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             data (tuple[matplotlib.figure.Figure, matplotlib.axes.Axes, matplotlib.axes.Axes | None]):
@@ -1383,6 +1483,7 @@ class Plot:
                 fontsize=12
             )
 
+        Plot.save_figure(fig, save_path, "plot_n_days")
         return fig, ax, img_ax
 
 
@@ -1413,7 +1514,8 @@ class Plot:
                          projection:cartopy.crs=ccrs.PlateCarree(),
                          grid_line_col:str='gray',
                          grid_line_size:float=.4,
-                         grid_line_alpha:float=.5
+                         grid_line_alpha:float=.5,
+                         save_path:str|bool|None=None
     ) -> tuple[plt.Figure, np.ndarray[plt.Axes]] | tuple[plt.Figure, np.ndarray[plt.Axes], plt.Axes]:
         '''
         Plots daily GeoDataFrame values in a multi-panel grid, overlaid with atmospheric height contours (e.g., Z500).
@@ -1476,6 +1578,8 @@ class Plot:
                 Linewidth of the gridlines. Defaults to 0.4.
             grid_line_alpha (float, optional):
                 Transparency of the gridlines. Defaults to 0.5.
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             tuple[matplotlib.figure.Figure, np.ndarray[matplotlib.axes.Axes]] | tuple[matplotlib.figure.Figure, np.ndarray[matplotlib.axes.Axes], matplotlib.axes.Axes]:
@@ -1622,14 +1726,15 @@ class Plot:
                 hspace=0.03
             )
 
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-0.090)
-            return fig, axes, img_ax
-        else:
-            return fig, axes, None
+
+        Plot.save_figure(fig, save_path, "subplot_contours")
+        return fig, axes, img_ax
     
     @staticmethod
-    def plot_cordex_map(gdf, domains_dict, bbox, study_region, mapproj, selected_domain=None, buffer=None, add_logos=True):
+    def plot_cordex_map(gdf, domains_dict, bbox, study_region, mapproj, selected_domain=None, buffer=None, add_logos=True, save_path=None):
         """
         Plots CORDEX domains on a global or regional map with highlighting for a study area.
 
@@ -1659,8 +1764,11 @@ class Plot:
             The padding (in degrees) to add around the zoomed extent. If None, 
             defaults to 30 degrees.
         add_logos : bool, optional
-            If True, appends project logos below the figure using the `Plot.add_image_below` 
+            If True, appends project logos below the figure using the `Plot.add_image_below`
             utility. Defaults to True.
+        save_path : str | bool | None, optional
+            Where to save the figure as PNG, see `Plot.save_figure`. False does not save.
+            Defaults to None (automatic name).
 
         Returns
         -------
@@ -1763,11 +1871,12 @@ class Plot:
         plt.tight_layout()
 
         # Logos and Return
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-0.02)
-            return fig, ax, img_ax
-        else:
-            return fig, ax, None
+
+        Plot.save_figure(fig, save_path, "plot_cordex_map")
+        return fig, ax, img_ax
 
     @staticmethod
     def plot_koppen_geiger(
@@ -1779,7 +1888,8 @@ class Plot:
         fontsize: int = 8,
         figsize=(10, 10),
         extra_polygons: list[Polygon] = None,
-        add_logos=True
+        add_logos=True,
+        save_path:str|bool|None=None
     ) -> tuple[plt.Figure, plt.Axes]:
         '''
         Plots Köppen–Geiger climate classifications for a selected region and polygons.
@@ -1809,6 +1919,8 @@ class Plot:
             extra_polygons (list[Polygon], optional):
                 A list of additional polygons to plot, typically representing the original, unfiltered region.
                 These are filled and outlined in green (green fill, green line). Defaults to None.
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]:
@@ -1826,7 +1938,7 @@ class Plot:
         kg_cmap = mcolors.ListedColormap(kg_colors)
         kg_norm = mcolors.BoundaryNorm(list(kg_legend["code"]) + [31], kg_cmap.N)
 
-        fig, ax = Plot.plot_poly(polygons, coords, layer=kg_da_masked, cmap=kg_cmap, norm=kg_norm, layer_type="koppen")
+        fig, ax = Plot.plot_poly(polygons, coords, layer=kg_da_masked, cmap=kg_cmap, norm=kg_norm, layer_type="koppen", save_path=False)
         if extra_polygons is not None and len(extra_polygons) > 0:
             ax.add_geometries(extra_polygons, crs=projection, facecolor='none', 
                             edgecolor='green', linewidth=2, zorder=5)
@@ -1847,11 +1959,12 @@ class Plot:
         KoppenGeiger.draw_koppen_legend(fig, kg_legend)
 
         # Logos and Return
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-0.02)
-            return fig, ax, img_ax
-        else:
-            return fig, ax, None
+
+        Plot.save_figure(fig, save_path, "plot_koppen_geiger")
+        return fig, ax, img_ax
         
 
     
@@ -1868,6 +1981,7 @@ class Plot:
             dpi:int=100, #unused?
             subtitle:bool=True,
             daily:bool=True,
+            save_path:str|bool|None=None,
         ):
         
         '''
@@ -1889,6 +2003,8 @@ class Plot:
                 Whether to add a custom image/logo below the plot. Defaults to True.
             subtitle (bool, optional):
                 Whether to add a subtitle to the figure. Defaults to True.
+            save_path (str | bool | None, optional):
+                Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             data (tuple[matplotlib.figure.Figure, matplotlib.axes.Axes, matplotlib.axes.Axes | None]):
@@ -1935,12 +2051,12 @@ class Plot:
             fig.suptitle(title, fontsize=20, weight='medium')
             fig.tight_layout(rect=[0, 0, 1, 0.95])
 
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-.01)
-            return fig, ax, img_ax
-        else:
-            img_ax = None
-            return fig, ax, img_ax
+
+        Plot.save_figure(fig, save_path, "plot_seasonal_cycles")
+        return fig, ax, img_ax
     
 
     @staticmethod
@@ -1953,7 +2069,8 @@ class Plot:
                       ncols: int = 4,
                       cmap: str | None = None,
                       projection: ccrs.Projection = ccrs.PlateCarree(),
-                      add_logos: bool = True
+                      add_logos: bool = True,
+                      save_path: str | bool | None = None
         ) -> tuple:
         '''
         Plots ERA5 (obs) in the top-left corner and CORDEX models in subsequent rows.
@@ -1977,6 +2094,8 @@ class Plot:
                     The Cartopy coordinate reference system for the map. Defaults to ccrs.PlateCarree().
                 add_logos (bool, optional);
                     Whether to add a custom image/logo below the plot. Defaults to True.
+                save_path (str | bool | None, optional):
+                    Where to save the figure as PNG, see `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
             Returns:
                 tuple
@@ -2092,11 +2211,12 @@ class Plot:
         for i in range(start_index + n_models, len(axs_flat)):
             axs_flat[i].axis('off')
 
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-0.1)
-            return fig, axs_flat, img_ax
 
-        return fig, axs_flat, None
+        Plot.save_figure(fig, save_path, "plot_spatial_maps")
+        return fig, axs_flat, img_ax
 
     @staticmethod
     def month_ticks() -> tuple[list[int], list[str], pd.DatetimeIndex]:
@@ -2152,6 +2272,7 @@ class Plot:
         add_logos: bool = True,
         subtitle: bool = True,
         yaxis_label: str = None,
+        save_path: str | bool | None = None,
     ):
         '''
         """
@@ -2178,8 +2299,10 @@ class Plot:
                 Defaults to True.
             subtitle (bool, optional): Whether to display the `legend_title` as a 
                 formatted suptitle. Defaults to True.
-            yaxis_label (str, optional): The label for the y-axis, applied only to the 
+            yaxis_label (str, optional): The label for the y-axis, applied only to the
                 leftmost panels. Defaults to None.
+            save_path (str | bool | None, optional): Where to save the figure as PNG, see
+                `Plot.save_figure`. False does not save. Defaults to None (automatic name).
 
         Returns:
             tuple: A tuple containing:
@@ -2291,16 +2414,19 @@ class Plot:
         fig.tight_layout(rect=[0, 0, 1, 0.99])
 
         # Logos and Return
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-0.02)
-            return fig, axs_flat, img_ax
-        else:
-            return fig, axs_flat, None
+
+        Plot.save_figure(fig, save_path, "plot_rolling_window_comparison")
+        return fig, axs_flat, img_ax
         
     @staticmethod
-    def plot_two_figures( file_left, file_right, add_logos=True, title_fig1=None, title_fig2=None, title=None, orientation='horizontal'):
+    def plot_two_figures( file_left, file_right, add_logos=True, title_fig1=None, title_fig2=None, title=None, orientation='horizontal', save_path=None):
         """
         Plots two figures side-by-side with an optional logo footer.
+
+        The figure is saved at 300 dpi to `save_path`, see `Plot.save_figure`. False does not save.
         """
         # Create a figure with only 1 row for the data plots
         if orientation == 'horizontal':
@@ -2330,11 +2456,12 @@ class Plot:
 
         # Logos and Return
         img_ax = None
+        img_ax = None
         if add_logos:
             fig, img_ax = Plot.add_image_below(fig=fig, image_path=LOGO_HORIZON_PATH, pad_frac=-0.02)
-            return fig, axs_flat, img_ax
-        else:
-            return fig, axs_flat, None
+
+        Plot.save_figure(fig, save_path, "plot_two_figures", dpi=300)
+        return fig, axs_flat, img_ax
     
     
 class KoppenGeiger:

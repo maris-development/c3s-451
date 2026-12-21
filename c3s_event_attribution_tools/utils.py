@@ -1085,7 +1085,13 @@ class Utils:
                 return f"{val:.2f} ({low:.2f}, {upp:.2f})"
             except:
                 return "N/A"
-        
+
+        def set_text(mask, col, value):
+            # Empty columns from read_csv are float64 and reject strings
+            if col in df.columns and not (pd.api.types.is_object_dtype(df[col]) or pd.api.types.is_string_dtype(df[col])):
+                df[col] = df[col].astype(object)
+            df.loc[mask, col] = value
+
         def get_obs_dict(df, param_prefix):
             try:
                 return {
@@ -1140,112 +1146,112 @@ class Utils:
                 if "sigma" in active_params:
                     status, summ = Utils.get_validation_details(r['eval_sigma0_est'], r['eval_sigma0_lower'], r['eval_sigma0_upper'], obs_sigma, "Sigma")
                     results['sigma'] = (status, summ)
-                    df.loc[mask, 'sigma_validation'] = status
+                    set_text(mask, 'sigma_validation', status)
 
                 # Conditionally validate Shape
                 if "shape" in active_params and obs_shape is not None:
                     status, summ = Utils.get_validation_details(r['eval_shape_est'], r['eval_shape_lower'], r['eval_shape_upper'], obs_shape, "Shape")
                     results['shape'] = (status, summ)
-                    df.loc[mask, 'shape_validation'] = status
+                    set_text(mask, 'shape_validation', status)
                     
                 # Conditionally validate Dispersion
                 if "disp" in active_params:
                     status, summ = Utils.get_validation_details(r['eval_disp_est'], r['eval_disp_lower'], r['eval_disp_upper'], obs_disp, "Disp")
                     results['disp'] = (status, summ)
-                    df.loc[mask, 'disp_validation'] = status
+                    set_text(mask, 'disp_validation', status)
 
                 # Update Summary String dynamically
                 summary_text = "; ".join([v[1] for v in results.values()])
-                df.loc[mask, 'validation_summary'] = summary_text
+                set_text(mask, 'validation_summary', summary_text)
 
                 ranks = {"Good": 3, "Reasonable": 2, "Bad": 1}
                 # Get the minimum score among active parameters
                 scores = [ranks[v[0]] for v in results.values()]
                 min_score = min(scores) if scores else 1
 
-                df.loc[mask, 'Stat Fit'] = [k for k, v in ranks.items() if v == min_score][0]
+                set_text(mask, 'Stat Fit', [k for k, v in ranks.items() if v == min_score][0])
 
                 # Model Threshold is the 'rp_value' calculated during validation
                 model_threshold = r['rp_value']
-                df.loc[mask, 'Magnitude (Obs / Validation)'] = f"{obs_event_magnitude:.2f} / {model_threshold:.2f}"
-                df.loc[mask, 'RP (Obs / Validation)'] = f"{obs_return_period:.1f} / {obs_return_period:.1f}"
+                set_text(mask, 'Magnitude (Obs / Validation)', f"{obs_event_magnitude:.2f} / {model_threshold:.2f}")
+                set_text(mask, 'RP (Obs / Validation)', f"{obs_return_period:.1f} / {obs_return_period:.1f}")
 
                 if second_cov:
-                    df.loc[mask, 'Nino_corr'] = (
+                    set_text(mask, 'Nino_corr', (
                         f"{r['nino_corr_est']:.2f} ({r['nino_corr_lower']:.2f}, {r['nino_corr_upper']:.2f})"
                         if 'nino_corr_est' in r and pd.notna(r['nino_corr_est']) else "N/A"
-                    )
+                    ))
                 
 
             # B. Past Analysis (using 'attr_' columns)
             p_row = m_rows[m_rows['scenario'] == 'Past-Full']
             if not p_row.empty:
                 r = p_row.iloc[0]
-                df.loc[mask, 'Past_PR'] = fmt(r, 'attr', 'PR')
+                set_text(mask, 'Past_PR', fmt(r, 'attr', 'PR'))
                 if parameter == 'Precipitation':
-                    df.loc[mask, 'Past_dI'] = fmt(r, 'attr', 'dI-rel')
+                    set_text(mask, 'Past_dI', fmt(r, 'attr', 'dI-rel'))
                 else:
-                    df.loc[mask, 'Past_dI'] = fmt(r, 'attr', 'dI-abs')
+                    set_text(mask, 'Past_dI', fmt(r, 'attr', 'dI-abs'))
             
             if p_row.empty:
                 p_row = m_rows[m_rows['scenario'] == 'Validation']
                 if not p_row.empty:
                     r = p_row.iloc[0]
-                    df.loc[mask, 'Past_PR'] = fmt(r, 'attr', 'PR')
+                    set_text(mask, 'Past_PR', fmt(r, 'attr', 'PR'))
                     if parameter == 'Precipitation':
-                        df.loc[mask, 'Past_dI'] = fmt(r, 'attr', 'dI-rel')
+                        set_text(mask, 'Past_dI', fmt(r, 'attr', 'dI-rel'))
                     else:
-                        df.loc[mask, 'Past_dI'] = fmt(r, 'attr', 'dI-abs')
+                        set_text(mask, 'Past_dI', fmt(r, 'attr', 'dI-abs'))
 
             # C. Future Projections (using 'proj_' columns)
             f20_row = m_rows[m_rows['scenario'] == 'Future-2.0']
             if not f20_row.empty:
                 r = f20_row.iloc[0]
-                df.loc[mask, 'Fut_2.0_PR'] = fmt(r, 'proj', 'PR')
+                set_text(mask, 'Fut_2.0_PR', fmt(r, 'proj', 'PR'))
                 if parameter == 'Precipitation':
-                    df.loc[mask, 'Fut_2.0_dI'] = fmt(r, 'proj', 'dI-rel')
+                    set_text(mask, 'Fut_2.0_dI', fmt(r, 'proj', 'dI-rel'))
                 else:
-                    df.loc[mask, 'Fut_2.0_dI'] = fmt(r, 'proj', 'dI-abs')
+                    set_text(mask, 'Fut_2.0_dI', fmt(r, 'proj', 'dI-abs'))
 
             f26_row = m_rows[m_rows['scenario'] == 'Future-2.6']
             if not f26_row.empty:
                 r = f26_row.iloc[0]
-                df.loc[mask, 'Fut_2.6_PR'] = fmt(r, 'proj', 'PR')
+                set_text(mask, 'Fut_2.6_PR', fmt(r, 'proj', 'PR'))
                 if parameter == 'Precipitation':
-                    df.loc[mask, 'Fut_2.6_dI'] = fmt(r, 'proj', 'dI-rel')
+                    set_text(mask, 'Fut_2.6_dI', fmt(r, 'proj', 'dI-rel'))
                 else:
-                    df.loc[mask, 'Fut_2.6_dI'] = fmt(r, 'proj', 'dI-abs') 
+                    set_text(mask, 'Fut_2.6_dI', fmt(r, 'proj', 'dI-abs')) 
 
             if second_cov:
                 # Pi scenario
                 pi_row = m_rows[m_rows['scenario'] == 'Pi']
                 if not pi_row.empty:
                     r = pi_row.iloc[0]
-                    df.loc[mask, 'Pi_PR'] = fmt(r, 'attr', 'PR')
+                    set_text(mask, 'Pi_PR', fmt(r, 'attr', 'PR'))
                     if parameter == 'Precipitation':
-                        df.loc[mask, 'Pi_dI'] = fmt(r, 'attr', 'dI-rel')
+                        set_text(mask, 'Pi_dI', fmt(r, 'attr', 'dI-rel'))
                     else:
-                        df.loc[mask, 'Pi_dI'] = fmt(r, 'attr', 'dI-abs')
+                        set_text(mask, 'Pi_dI', fmt(r, 'attr', 'dI-abs'))
                 
                 # Neut scenario
                 neut_row = m_rows[m_rows['scenario'] == 'Neut']
                 if not neut_row.empty:
                     r = neut_row.iloc[0]
-                    df.loc[mask, 'Neut_PR'] = fmt(r, 'attr', 'PR')
+                    set_text(mask, 'Neut_PR', fmt(r, 'attr', 'PR'))
                     if parameter == 'Precipitation':
-                        df.loc[mask, 'Neut_dI'] = fmt(r, 'attr', 'dI-rel')
+                        set_text(mask, 'Neut_dI', fmt(r, 'attr', 'dI-rel'))
                     else:
-                        df.loc[mask, 'Neut_dI'] = fmt(r, 'attr', 'dI-abs')
+                        set_text(mask, 'Neut_dI', fmt(r, 'attr', 'dI-abs'))
 
                 # Pineut scenario
                 pineut_row = m_rows[m_rows['scenario'] == 'Pineut']
                 if not pineut_row.empty:
                     r = pineut_row.iloc[0]
-                    df.loc[mask, 'Pineut_PR'] = fmt(r, 'attr', 'PR')
+                    set_text(mask, 'Pineut_PR', fmt(r, 'attr', 'PR'))
                     if parameter == 'Precipitation':
-                        df.loc[mask, 'Pineut_dI'] = fmt(r, 'attr', 'dI-rel')
+                        set_text(mask, 'Pineut_dI', fmt(r, 'attr', 'dI-rel'))
                     else:
-                        df.loc[mask, 'Pineut_dI'] = fmt(r, 'attr', 'dI-abs')
+                        set_text(mask, 'Pineut_dI', fmt(r, 'attr', 'dI-abs'))
         
         return active_params
 
